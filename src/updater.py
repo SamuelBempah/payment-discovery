@@ -183,7 +183,7 @@ def build_swap_script(new_path, target_path, relaunch=True):
     ]
     if relaunch:
         lines.append(f'start "" "{target_path}"')
-    lines += [":finish", 'del "%~f0"']
+    lines += [":finish", '(goto) 2>nul & del "%~f0" & exit /b 0']
     return "\r\n".join(lines) + "\r\n"
 
 
