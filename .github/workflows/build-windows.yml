@@ -40,6 +40,14 @@ jobs:
           --collect-all playwright --collect-all webview --collect-all ddgs
           --collect-all pythonnet --collect-all clr_loader --collect-data tldextract
           --noconfirm app.py
+      - name: Check the exe carries the TillScout icon
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.Drawing
+          $icon = [System.Drawing.Icon]::ExtractAssociatedIcon("$PWD\dist\TillScout.exe")
+          $px = $icon.ToBitmap().GetPixel(16, 16)
+          Write-Host "Icon centre pixel: $px"
+          if (-not ($px.G -gt 200 -and $px.B -lt 150 -and $px.R -lt 230)) { Write-Host "Exe still has the default icon"; exit 1 }
       - name: Self-test the packaged exe
         shell: pwsh
         run: |

@@ -1,7 +1,8 @@
 /* Preview mode: when the page is opened in a normal browser (no desktop window),
    this stands in for the Python side with sample data so the design can be viewed. */
 (function () {
-  if (window.pywebview) return;
+  // Inside the desktop window (WebView2) the real backend arrives a moment after load, so never mock there.
+  if (window.pywebview || (window.chrome && window.chrome.webview)) return;
 
   const sample = {
     id: 1,

@@ -273,6 +273,12 @@ def main():
         target = sys.argv[sys.argv.index("--selftest") + 1]
         sys.exit(selftest(target))
 
+    try:  # own taskbar identity so Windows uses TillScout's icon, not a cached one
+        import ctypes
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("GRA.TillScout")
+    except Exception:
+        pass
+
     import webview
 
     api = Api()
