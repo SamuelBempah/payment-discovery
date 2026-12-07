@@ -222,7 +222,7 @@ h3 { font-size: 15px; font-weight: 600; }
 .banner b { color: var(--warn); }
 .banner .ico { color: var(--warn); font-size: 18px; line-height: 1.3; }
 
-.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-top: 22px; }
+.tiles { display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-top: 22px; }
 .tile { padding: 16px 18px; }
 .tile .k { color: var(--dim); font-size: 11.5px; letter-spacing: 0.12em; text-transform: uppercase; }
 .tile .v { font-size: 26px; font-weight: 700; margin-top: 6px; letter-spacing: -0.01em; }

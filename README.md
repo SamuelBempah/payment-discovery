@@ -61,3 +61,7 @@ The first build with the updater must be installed by hand. Updates apply only t
 ## Smoothness
 
 The UI animates only `transform` and `opacity`, batches DOM writes with `requestAnimationFrame`, and enables GPU rasterisation in WebView2, so it follows your monitor's refresh rate (120 Hz on a 120 Hz display). Press Ctrl+Shift+F to show a live FPS meter.
+
+## Payment service providers
+
+TillScout also reports which providers (Paystack, Flutterwave, Hubtel, Stripe, PayPal and others) a company uses. It looks two ways: the provider is named in the wording, or the page's own code loads it (a script, frame or form is strong evidence; a plain link or logo is weaker). The list lives in `config/providers.yaml`; put a copy named `providers.yaml` in the app data folder to add your own.

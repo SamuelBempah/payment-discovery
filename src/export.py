@@ -34,6 +34,11 @@ def export_csv(result, path):
         writer.writerow(HEADERS)
         for row in method_rows(result):
             writer.writerow([safe_text(cell) for cell in row])
+        for row in result.get("providers", []):
+            sources = "; ".join(f"{label}: {url}" for url, label in row["pages"].items())
+            writer.writerow([safe_text(c) for c in [result["company"], result["website"], result["channel"],
+                             "Payment service provider", row["provider"], row["confidence"],
+                             row["points"], sources]])
 
 
 def _sheet(workbook, title, headers, rows, widths):
@@ -65,6 +70,17 @@ def export_xlsx(result, path):
     ]
     _sheet(workbook, "Evidence", ["Category", "Payment method", "Source", "Page", "Quote"],
            evidence_rows, [20, 22, 18, 50, 90])
+
+    provider_rows = []
+    for row in result.get("providers", []):
+        ways = [f'{label}: {url}' for url, label in row["pages"].items()]
+        provider_rows.append([row["provider"], row["region"], row["confidence"], row["points"], "; ".join(ways)])
+    _sheet(workbook, "Providers", ["Provider", "Region", "Confidence", "Points", "Evidence sources"],
+           provider_rows, [26, 12, 12, 8, 90])
+    provider_evidence = [[e["provider"], e["how"], e["label"], e["page"], e["detail"]]
+                         for e in result.get("provider_evidence", [])]
+    _sheet(workbook, "Provider evidence", ["Provider", "Found in", "Source", "Page", "Detail"],
+           provider_evidence, [26, 12, 28, 50, 90])
 
     source_rows = [[s["source"], s["url"], ""] for s in result["sources"]]
     source_rows += [["skipped", s["url"], s["error"]] for s in result["skipped"]]

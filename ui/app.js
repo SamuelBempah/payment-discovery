@@ -272,6 +272,8 @@ window.TS = {
 
 /* ---------- result ---------- */
 function sourceChip(label) {
+  if (label === "page code (integration)") return h("span", { class: "chip own", text: "PAGE CODE · INTEGRATION" });
+  if (label === "page code (link or logo)") return h("span", { class: "chip mid", text: "PAGE CODE · LINK OR LOGO" });
   if (label === "company website") return h("span", { class: "chip own", text: "COMPANY WEBSITE" });
   if (label === "search result (company domain)") return h("span", { class: "chip mid", text: "SEARCH · COMPANY DOMAIN" });
   return h("span", { class: "chip third", text: "SEARCH · THIRD PARTY" });
@@ -319,6 +321,26 @@ function methodBlock(method, evidence) {
       })));
 }
 
+function providerBlock(row, signals) {
+  const mine = signals.filter((e) => e.provider === row.provider);
+  const pageCount = Object.keys(row.pages).length;
+  return h("details", { class: "method" },
+    h("summary", {},
+      h("span", { class: "m-name", text: row.provider }),
+      h("span", { class: "m-src", text: (row.region ? row.region + " · " : "") + pageCount + (pageCount === 1 ? " source" : " sources") }),
+      meter(row.confidence),
+      h("span", { class: "chev", text: "›" })),
+    h("div", { class: "ev" },
+      Object.entries(row.pages).map(([url, label]) => {
+        const proof = mine.find((p) => p.page === url && p.label === label) || mine.find((p) => p.page === url);
+        return h("div", { class: "ev-item" },
+          h("div", { class: "ev-top" }, sourceChip(label), linkButton(url)),
+          proof ? (proof.how === "page code"
+            ? h("div", { class: "quote", text: proof.detail })
+            : h("div", { class: "quote" }, "…", highlight(proof.detail, proof.term || row.provider), "…")) : null);
+      })));
+}
+
 function renderResult(result) {
   const root = $("#st-result");
   root.replaceChildren();
@@ -355,6 +377,7 @@ function renderResult(result) {
   root.append(h("div", { class: "tiles" },
     tile("Channel", h("span", { class: "badge " + result.channel, text: result.channel }), true),
     tile("Payment methods", String(result.methods.length)),
+    tile("Providers", String((result.providers || []).length)),
     tile("Pages read", String(companyPages)),
     tile("Search sources", String(searchPages))));
 
@@ -374,6 +397,19 @@ function renderResult(result) {
       h("div", { class: "cat-h" }, h("strong", { text: category }),
         h("span", { text: methods.length + (methods.length === 1 ? " method" : " methods") })),
       methods.map((method) => methodBlock(method, result.evidence))));
+  }
+
+  root.append(h("div", { class: "section-h" }, h("h3", { text: "Payment service providers" }),
+    h("span", { text: "Who processes the payments" })));
+  if (!(result.providers || []).length) {
+    root.append(h("div", { class: "card empty" },
+      h("h3", { text: "No payment service provider found" }),
+      h("p", { text: "No provider was named or wired into the pages that could be read. The checkout page is often only reached after adding an item to a cart, so check it by hand." })));
+  } else {
+    root.append(h("div", { class: "card cat" },
+      h("div", { class: "cat-h" }, h("strong", { text: "Providers" }),
+        h("span", { text: result.providers.length + (result.providers.length === 1 ? " provider" : " providers") })),
+      result.providers.map((row) => providerBlock(row, result.provider_evidence || []))));
   }
 
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Everything checked" }),

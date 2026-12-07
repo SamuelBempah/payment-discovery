@@ -35,6 +35,18 @@
       { category: "Digital wallets", term: "PayPal", page: "https://blog.example.org/ghana-shopping", source: "search result",
         quote: "Some shoppers prefer PayPal for international marketplaces, but local sites rely on mobile money" },
     ],
+    providers: [
+      { provider: "Paystack", region: "Africa", points: 4, confidence: "High",
+        pages: { "https://www.jumia.com.gh/checkout/": "page code (integration)" } },
+      { provider: "Flutterwave", region: "Africa", points: 1, confidence: "Low",
+        pages: { "https://blog.example.org/ghana-shopping": "search result (third party)" } },
+    ],
+    provider_evidence: [
+      { provider: "Paystack", how: "page code", page: "https://www.jumia.com.gh/checkout/", source: "company website",
+        label: "page code (integration)", detail: "The page's script uses js.paystack.co" },
+      { provider: "Flutterwave", how: "page text", page: "https://blog.example.org/ghana-shopping", source: "search result",
+        label: "search result (third party)", term: "Flutterwave", detail: "Several Ghana shops route card payments through Flutterwave or Paystack" },
+    ],
     sources: [
       { url: "https://www.jumia.com.gh/sp-cash-on-delivery/", source: "search result" },
       { url: "https://www.jumia.com.gh/sp-mobile-money/", source: "search result" },
