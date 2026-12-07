@@ -207,7 +207,7 @@ def selftest(report_path):
             lines.append(f"FAIL {name}: {error!r}")
 
     def ui_files():
-        for name in ("index.html", "style.css", "app.js"):
+        for name in ("index.html", "style.css", "app.js", "splash.js"):
             assert os.path.exists(resource_path(f"ui/{name}")), name
 
     def keywords():
