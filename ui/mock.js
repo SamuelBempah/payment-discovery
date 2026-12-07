@@ -50,9 +50,9 @@
   let settings = { max_pages: 8, use_browser: true };
 
   const api = {
-    app_info: async () => ({ version: "1.0.0 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),
+    app_info: async () => ({ version: "1.0.1 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),
     get_settings: async () => settings,
-    update_settings: async (values) => { settings = values; return settings; },
+    update_settings: async (values) => { await wait(500); settings = values; return settings; },
     search_candidates: async (name) => {
       await wait(1400);
       return [
@@ -79,10 +79,10 @@
       return { ok: true };
     },
     stop: async () => ({ ok: true }),
-    history: async () => runs,
-    get_run: async () => sample,
-    delete_run: async () => ({ ok: true }),
-    export_run: async () => ({ ok: true, path: "C:\\Users\\you\\Documents\\report.xlsx" }),
+    history: async () => { await wait(1100); return runs; },
+    get_run: async () => { await wait(1100); return sample; },
+    delete_run: async () => { await wait(600); return { ok: true }; },
+    export_run: async () => { await wait(1500); return { ok: true, path: "C:\\Users\\you\\Documents\\report.xlsx" }; },
     open_link: async () => ({ ok: true }),
     open_keywords: async () => ({ ok: true }),
     open_data_folder: async () => ({ ok: true }),
