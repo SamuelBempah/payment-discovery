@@ -332,4 +332,46 @@ details[open] .chev { transform: rotate(90deg); }
 }
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
+  .spinner, .steps li.is-active .dot { animation: spin 2.4s linear infinite !important; }
 }
+
+
+/* ---------- loading states ---------- */
+@keyframes spin { to { transform: rotate(360deg); } }
+.spinner {
+  display: inline-block; width: 16px; height: 16px; flex: none; vertical-align: -3px;
+  border: 2px solid color-mix(in srgb, currentColor 25%, transparent);
+  border-top-color: currentColor; border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+.spinner-sm { width: 12px; height: 12px; border-width: 2px; }
+.spinner-lg { width: 52px; height: 52px; border-width: 3px; color: var(--signal); margin: 0 auto 24px; display: block; }
+
+.btn.is-loading { cursor: progress; opacity: 0.88; }
+.btn:disabled { pointer-events: none; }
+.btn-signal.is-loading { color: var(--signal-ink); }
+
+.eyebrow-live { display: flex; align-items: center; gap: 10px; }
+.elapsed { margin-left: auto; color: var(--dim); letter-spacing: 0.06em; font-size: 12px; }
+
+/* the active step shows a spinner instead of a dot */
+.steps li.is-active .dot {
+  border-color: color-mix(in srgb, var(--signal) 25%, transparent);
+  border-top-color: var(--signal); animation: spin 0.75s linear infinite;
+}
+
+/* skeleton placeholders */
+.skel {
+  display: block; border-radius: 8px; height: 14px;
+  background: linear-gradient(90deg, var(--panel-2) 25%, var(--line) 50%, var(--panel-2) 75%);
+  background-size: 200% 100%; animation: shimmer 1.4s ease-in-out infinite;
+}
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+.skel-row { display: grid; grid-template-columns: 1.4fr 110px 90px 160px; gap: 14px; align-items: center; padding: 18px; border-bottom: 1px solid var(--line); }
+.skel-row:last-child { border-bottom: none; }
+.skel-row .skel:first-child { height: 16px; width: 70%; }
+@media (prefers-reduced-motion: reduce) { .skel { animation: shimmer 3s ease-in-out infinite !important; } }
+
+.h-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.save-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.save-status.done { color: var(--good); }

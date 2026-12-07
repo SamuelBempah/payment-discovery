@@ -18,7 +18,7 @@ from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src.settings import load_settings, save_settings
 
-VERSION = "1.0.0"
+VERSION = "1.0.1"
 
 
 def _safe_name(text):

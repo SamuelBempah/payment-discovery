@@ -21,7 +21,7 @@ function h(tag, props, ...kids) {
   return el;
 }
 
-const state = { company: "", candidates: [], picked: "", running: false, view: "scan" };
+const state = { company: "", candidates: [], picked: "", running: false, searching: false, view: "scan" };
 let toastTimer = null;
 
 function toast(message) {
@@ -32,8 +32,52 @@ function toast(message) {
   toastTimer = setTimeout(() => { el.hidden = true; }, 3200);
 }
 
+/* ---------- loading helpers ---------- */
+function setBusy(button, busy, label) {
+  if (!button) return;
+  if (busy) {
+    if (button.dataset.label === undefined) button.dataset.label = button.textContent;
+    button.disabled = true;
+    button.classList.add("is-loading");
+    button.replaceChildren(h("span", { class: "spinner spinner-sm" }), label || button.dataset.label);
+  } else {
+    button.disabled = false;
+    button.classList.remove("is-loading");
+    if (button.dataset.label !== undefined) {
+      button.textContent = button.dataset.label;
+      delete button.dataset.label;
+    }
+  }
+}
+
+async function withBusy(button, label, task) {
+  setBusy(button, true, label);
+  try { return await task(); } finally { setBusy(button, false); }
+}
+
+let clock = null;
+function startClock() {
+  stopClock();
+  const began = Date.now();
+  const tick = () => {
+    const seconds = Math.floor((Date.now() - began) / 1000);
+    $("#elapsed").textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+  };
+  tick();
+  clock = setInterval(tick, 1000);
+}
+function stopClock() { if (clock) { clearInterval(clock); clock = null; } }
+
+function skeletonRows(count) {
+  const rows = [];
+  for (let i = 0; i < count; i++) {
+    rows.push(h("div", { class: "skel-row" }, h("span", { class: "skel" }), h("span", { class: "skel" }), h("span", { class: "skel" }), h("span", { class: "skel" })));
+  }
+  return h("div", { class: "card hist", "aria-busy": "true", "aria-label": "Loading history" }, rows);
+}
+
 /* ---------- views and stages ---------- */
-const STAGES = ["idle", "searching", "candidates", "running", "result"];
+const STAGES = ["idle", "searching", "candidates", "running", "loading", "result"];
 
 function setStage(name) {
   for (const stage of STAGES) $("#st-" + stage).hidden = stage !== name;
@@ -70,6 +114,7 @@ function formatDate(iso) {
 /* ---------- investigate flow ---------- */
 async function onFind(event) {
   event.preventDefault();
+  if (state.searching) return;
   const name = $("#company").value.trim();
   if (!name) { toast("Type a company name first."); return; }
   state.company = name;
@@ -82,9 +127,14 @@ async function onFind(event) {
     return;
   }
 
+  const submit = $("#scan-form button[type=submit]");
+  state.searching = true;
+  setBusy(submit, true, "Searching…");
   setStage("searching");
   let found = [];
   try { found = await api().search_candidates(name); } catch (error) { found = []; }
+  state.searching = false;
+  setBusy(submit, false);
   state.candidates = found || [];
   renderCandidates();
   setStage("candidates");
@@ -142,10 +192,12 @@ function onCandidateGo() {
 async function startRun(name, url) {
   resetRunUi(name, url);
   setStage("running");
+  startClock();
   state.running = true;
   const outcome = await api().start(name, url);
   if (!outcome.ok) {
     state.running = false;
+    stopClock();
     toast(outcome.error || "Could not start.");
     setStage("idle");
   }
@@ -155,6 +207,7 @@ function resetRunUi(name, url) {
   $("#run-title").textContent = name;
   $("#run-site").textContent = url;
   $("#bar").style.width = "2%";
+  setBusy($("#run-stop"), false);
   $("#log").replaceChildren();
   document.querySelectorAll("#steps li").forEach((li) => li.classList.remove("is-active", "is-done"));
 }
@@ -181,16 +234,19 @@ window.TS = {
   },
   onDone(result) {
     state.running = false;
+    stopClock();
     renderResult(result);
     setStage("result");
   },
   onStopped() {
     state.running = false;
+    stopClock();
     toast("Investigation stopped.");
     setStage("idle");
   },
   onError(info) {
     state.running = false;
+    stopClock();
     toast("Something went wrong: " + (info.message || "unknown error"));
     setStage("idle");
   },
@@ -265,8 +321,8 @@ function renderResult(result) {
         h("h2", { class: "res-title", text: result.company }),
         h("div", { class: "res-sub" }, linkButton(result.website), "  ·  ", formatDate(result.created))),
       h("div", { class: "res-actions" },
-        result.id ? h("button", { class: "btn btn-sm", type: "button", onclick: () => exportRun(result.id, "xlsx") }, "Export Excel") : null,
-        result.id ? h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: () => exportRun(result.id, "csv") }, "Export CSV") : null,
+        result.id ? h("button", { class: "btn btn-sm", type: "button", onclick: (e) => exportRun(result.id, "xlsx", e.currentTarget) }, "Export Excel") : null,
+        result.id ? h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: (e) => exportRun(result.id, "csv", e.currentTarget) }, "Export CSV") : null,
         h("button", { class: "btn btn-sm btn-signal", type: "button", onclick: newScan }, "New investigation"))));
 
   if (result.status === "blocked") {
@@ -324,8 +380,8 @@ function tile(label, value, small) {
     h("div", { class: "v" + (small ? " small" : "") }, value));
 }
 
-async function exportRun(id, format) {
-  const outcome = await api().export_run(id, format);
+async function exportRun(id, format, button) {
+  const outcome = await withBusy(button, "Saving…", () => api().export_run(id, format));
   if (outcome.ok) toast("Saved " + outcome.path);
   else if (!outcome.cancelled) toast(outcome.error || "Could not export.");
 }
@@ -342,6 +398,7 @@ function newScan() {
 /* ---------- history ---------- */
 async function loadHistory() {
   const root = $("#history-list");
+  root.replaceChildren(skeletonRows(4));
   const runs = await api().history();
   root.replaceChildren();
   if (!runs.length) {
@@ -357,26 +414,44 @@ async function loadHistory() {
       h("span", { class: "muted", text: run.methods + (run.methods === 1 ? " method" : " methods") }),
       h("span", { class: "hist-date", text: formatDate(run.created) }),
       h("div", { class: "hist-actions" },
-        h("button", { class: "btn btn-sm", type: "button", onclick: () => openRun(run.id) }, "Open"),
-        h("button", { class: "btn btn-sm btn-ghost btn-danger", type: "button", onclick: () => removeRun(run.id) }, "Delete"))))));
+        h("button", { class: "btn btn-sm", type: "button", onclick: (e) => openRun(run.id, e.currentTarget) }, "Open"),
+        h("button", { class: "btn btn-sm btn-ghost btn-danger", type: "button", onclick: (e) => removeRun(run.id, e.currentTarget) }, "Delete"))))));
 }
 
-async function openRun(id) {
-  const result = await api().get_run(id);
-  if (!result) { toast("That report is no longer available."); return; }
-  renderResult(result);
+async function openRun(id, button) {
+  setBusy(button, true, "Opening…");
   setView("scan");
+  setStage("loading");
+  const result = await api().get_run(id);
+  setBusy(button, false);
+  if (!result) {
+    toast("That report is no longer available.");
+    setView("history");
+    return;
+  }
+  renderResult(result);
   setStage("result");
 }
 
-async function removeRun(id) {
+async function removeRun(id, button) {
   if (!confirm("Delete this report from history?")) return;
-  await api().delete_run(id);
+  await withBusy(button, "Deleting…", () => api().delete_run(id));
   loadHistory();
 }
 
 /* ---------- settings ---------- */
 let saveTimer = null;
+let saveHide = null;
+
+function showSaveStatus(mode) {
+  const el = $("#save-status");
+  clearTimeout(saveHide);
+  el.hidden = false;
+  el.classList.toggle("done", mode === "saved");
+  if (mode === "saving") el.replaceChildren(h("span", { class: "spinner spinner-sm" }), "Saving…");
+  else el.replaceChildren("✓ Saved");
+  if (mode === "saved") saveHide = setTimeout(() => { el.hidden = true; }, 1800);
+}
 
 async function loadSettings() {
   const [settings, info] = await Promise.all([api().get_settings(), api().app_info()]);
@@ -389,12 +464,13 @@ async function loadSettings() {
 function queueSave() {
   $("#set-pages-val").textContent = $("#set-pages").value;
   clearTimeout(saveTimer);
+  showSaveStatus("saving");
   saveTimer = setTimeout(async () => {
     await api().update_settings({
       max_pages: Number($("#set-pages").value),
       use_browser: $("#set-browser").checked,
     });
-    toast("Settings saved.");
+    showSaveStatus("saved");
   }, 350);
 }
 
@@ -410,7 +486,11 @@ function wire() {
   });
   $("#cand-back").addEventListener("click", () => setStage("idle"));
   $("#cand-go").addEventListener("click", onCandidateGo);
-  $("#run-stop").addEventListener("click", () => { api().stop(); log("Stopping…"); });
+  $("#run-stop").addEventListener("click", (e) => {
+    setBusy(e.currentTarget, true, "Stopping…");
+    api().stop();
+    log("Stopping after the current step…");
+  });
   $("#set-pages").addEventListener("input", queueSave);
   $("#set-browser").addEventListener("change", queueSave);
   $("#set-keywords").addEventListener("click", () => api().open_keywords());
