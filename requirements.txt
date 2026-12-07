@@ -1,0 +1,10 @@
+ddgs
+httpx
+beautifulsoup4
+lxml
+tldextract
+pyyaml
+playwright
+pywebview
+openpyxl
+pytest
