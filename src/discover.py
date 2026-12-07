@@ -1,0 +1,52 @@
+from urllib.parse import urljoin, urlparse
+from bs4 import BeautifulSoup
+import tldextract
+
+SKIP_EXTENSIONS = (".jpg", ".jpeg", ".png", ".gif", ".svg", ".pdf", ".zip", ".css", ".js")
+
+KEYWORD_SCORES = {
+    "checkout": 10, "payment": 10, "how to pay": 10, "ways to pay": 10,
+    "billing": 8, "cart": 6, "basket": 6, "faq": 6, "terms": 6,
+    "conditions": 6, "privacy": 5, "pricing": 5, "help": 4, "plans": 4,
+    "shipping": 4, "delivery": 4, "returns": 4, "refund": 4, "support": 3,
+    "subscribe": 3, "contact": 3, "stores": 3, "locations": 3, "branches": 3,
+}
+
+
+def find_links(html, base_url):
+    soup = BeautifulSoup(html, "lxml")
+    base_domain = tldextract.extract(base_url).top_domain_under_public_suffix.lower()
+    links = {}
+
+    for tag in soup.find_all("a", href=True):
+        href = tag["href"].strip()
+        if href.startswith(("mailto:", "tel:", "javascript:", "#")):
+            continue
+
+        full_url = urljoin(base_url, href).split("#")[0]
+        parsed = urlparse(full_url)
+        if parsed.scheme not in ("http", "https"):
+            continue
+        if parsed.path.lower().endswith(SKIP_EXTENSIONS):
+            continue
+
+        domain = tldextract.extract(full_url).top_domain_under_public_suffix.lower()
+        if domain != base_domain:
+            continue
+
+        if full_url not in links:
+            links[full_url] = tag.get_text(" ", strip=True)
+
+    return links
+
+
+def rank_links(links, max_pages=8):
+    scored = []
+    for url, text in links.items():
+        haystack = (text + " " + urlparse(url).path).lower()
+        score = sum(points for word, points in KEYWORD_SCORES.items() if word in haystack)
+        if score > 0:
+            scored.append({"url": url, "text": text, "score": score})
+
+    scored.sort(key=lambda item: item["score"], reverse=True)
+    return scored[:max_pages]

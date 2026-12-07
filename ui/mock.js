@@ -1,0 +1,93 @@
+/* Preview mode: when the page is opened in a normal browser (no desktop window),
+   this stands in for the Python side with sample data so the design can be viewed. */
+(function () {
+  if (window.pywebview) return;
+
+  const sample = {
+    id: 1,
+    company: "Jumia Ghana",
+    website: "https://www.jumia.com.gh/",
+    domain: "jumia.com.gh",
+    status: "blocked",
+    blocked_reason: "HTTP status 403",
+    channel: "Both",
+    created: new Date().toISOString(),
+    methods: [
+      { category: "Cash and physical", term: "pay on delivery", points: 4, confidence: "High",
+        pages: { "https://www.jumia.com.gh/sp-cash-on-delivery/": "search result (company domain)",
+                 "https://help.example-news.com/jumia-delivery": "search result (third party)",
+                 "https://www.jumia.com.gh/help/": "search result (company domain)" } },
+      { category: "Mobile money", term: "Mobile Money", points: 2, confidence: "Medium",
+        pages: { "https://www.jumia.com.gh/sp-mobile-money/": "search result (company domain)" } },
+      { category: "Cards", term: "debit card", points: 2, confidence: "Medium",
+        pages: { "https://www.jumia.com.gh/sp-cash-on-delivery/": "search result (company domain)" } },
+      { category: "Digital wallets", term: "PayPal", points: 1, confidence: "Low",
+        pages: { "https://blog.example.org/ghana-shopping": "search result (third party)" } },
+    ],
+    evidence: [
+      { category: "Cash and physical", term: "pay on delivery", page: "https://www.jumia.com.gh/sp-cash-on-delivery/", source: "search result",
+        quote: "How to Pay on Delivery | Jumia Ghana. Enjoy the pay on delivery option on Jumia! Pay on delivery allows you to make payment" },
+      { category: "Mobile money", term: "Mobile Money", page: "https://www.jumia.com.gh/sp-mobile-money/", source: "search result",
+        quote: "Mobile Money | Multiple Payment Methods on Jumia - Jumia Ghana. Mobile Money offers you multiple ways to pay" },
+      { category: "Cards", term: "debit card", page: "https://www.jumia.com.gh/sp-cash-on-delivery/", source: "search result",
+        quote: "allows you to make payment with Cash or with a debit card. Your rider will bring a card machine" },
+      { category: "Digital wallets", term: "PayPal", page: "https://blog.example.org/ghana-shopping", source: "search result",
+        quote: "Some shoppers prefer PayPal for international marketplaces, but local sites rely on mobile money" },
+    ],
+    sources: [
+      { url: "https://www.jumia.com.gh/sp-cash-on-delivery/", source: "search result" },
+      { url: "https://www.jumia.com.gh/sp-mobile-money/", source: "search result" },
+      { url: "https://blog.example.org/ghana-shopping", source: "search result" },
+    ],
+    skipped: [],
+  };
+
+  const runs = [
+    { id: 1, company: "Jumia Ghana", website: "https://www.jumia.com.gh/", status: "blocked", channel: "Both", methods: 4, created: sample.created },
+    { id: 2, company: "SBMind Technologies", website: "https://www.sbmindtechnologies.com/", status: "ok", channel: "Undetermined", methods: 0, created: sample.created },
+  ];
+  const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+  let settings = { max_pages: 8, use_browser: true };
+
+  const api = {
+    app_info: async () => ({ version: "1.0.0 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),
+    get_settings: async () => settings,
+    update_settings: async (values) => { settings = values; return settings; },
+    search_candidates: async (name) => {
+      await wait(1400);
+      return [
+        { title: name + " | Online Shopping for Electronics, Phones, Fashion", url: "https://www.jumia.com.gh/", domain: "jumia.com.gh" },
+        { title: name + " Expand Your Horizons | Group", url: "https://www.jumia.com/", domain: "jumia.com" },
+        { title: name + " Nigeria | Online Shopping", url: "https://www.jumia.com.ng/", domain: "jumia.com.ng" },
+      ];
+    },
+    start: async () => {
+      const steps = [
+        ["site", "Opening https://www.jumia.com.gh/", 4, 500],
+        ["pages", "Website could not be read - flagged for a manual check", 65, 1100],
+        ["search", "Searching public sources for payment information", 72, 1200],
+        ["score", "Matching payment terms and scoring the evidence", 90, 900],
+        ["score", "Done", 100, 400],
+      ];
+      (async () => {
+        for (const [stage, message, percent, delay] of steps) {
+          await wait(delay);
+          window.TS.onProgress({ stage, message, percent });
+        }
+        window.TS.onDone(sample);
+      })();
+      return { ok: true };
+    },
+    stop: async () => ({ ok: true }),
+    history: async () => runs,
+    get_run: async () => sample,
+    delete_run: async () => ({ ok: true }),
+    export_run: async () => ({ ok: true, path: "C:\\Users\\you\\Documents\\report.xlsx" }),
+    open_link: async () => ({ ok: true }),
+    open_keywords: async () => ({ ok: true }),
+    open_data_folder: async () => ({ ok: true }),
+  };
+
+  window.pywebview = { api };
+  window.__PREVIEW__ = true;
+})();
