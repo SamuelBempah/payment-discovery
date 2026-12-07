@@ -6,7 +6,23 @@
 <title>TillScout</title>
 <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="splashing">
+<div id="splash" class="splash" aria-hidden="true">
+  <div class="splash-glow"></div>
+  <div class="splash-logo">
+    <svg viewBox="0 0 64 64" width="168" height="168">
+      <circle class="sp-ring" cx="32" cy="32" r="22" fill="none" stroke="currentColor" stroke-width="3" pathLength="1"/>
+      <g class="sp-ticks" stroke="currentColor" stroke-width="3" stroke-linecap="round">
+        <path class="sp-t sp-t1" d="M32 4v12"/><path class="sp-t sp-t2" d="M32 48v12"/>
+        <path class="sp-t sp-t3" d="M4 32h12"/><path class="sp-t sp-t4" d="M48 32h12"/>
+      </g>
+      <circle class="sp-pulse" cx="32" cy="32" r="7" fill="none" stroke="var(--signal)" stroke-width="2"/>
+      <circle class="sp-dot" cx="32" cy="32" r="7" fill="var(--signal)"/>
+    </svg>
+    <div class="splash-word">TillScout</div>
+    <div class="splash-tag mono">PAYMENT CHANNEL DISCOVERY</div>
+  </div>
+</div>
 <div class="shell">
 
   <aside class="rail">
@@ -173,6 +189,7 @@
 </div>
 <div id="fps" class="fps mono" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
+<script src="splash.js"></script>
 <script src="mock.js"></script>
 <script src="app.js"></script>
 </body>
