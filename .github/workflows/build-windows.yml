@@ -36,7 +36,7 @@ jobs:
       - name: Build TillScout.exe (single file, no Python needed to run it)
         run: >
           pyinstaller --onefile --windowed --name TillScout
-          --add-data "ui;ui" --add-data "config;config" --add-data "update_source.json;."
+          --icon assets/tillscout.ico --add-data "assets;assets" --add-data "ui;ui" --add-data "config;config" --add-data "update_source.json;."
           --collect-all playwright --collect-all webview --collect-all ddgs
           --collect-all pythonnet --collect-all clr_loader --collect-data tldextract
           --noconfirm app.py
