@@ -6,6 +6,7 @@ import tldextract
 from .discover import find_links, rank_links
 from .extract import find_payment_terms, load_keywords
 from .fetcher import get_page
+from .providers import find_provider_signals, load_providers, summarise_providers
 from .find_website import rank_candidates, search_payment_snippets, search_websites
 from .score import classify_channel, summarise
 
@@ -72,6 +73,13 @@ def investigate(company_name, website, progress=None, should_stop=None,
             found["source"] = checked["source"]
             evidence.append(found)
 
+    providers = load_providers()
+    provider_evidence = []
+    for checked in pages:
+        provider_evidence.extend(find_provider_signals(
+            checked["html"], checked["url"], checked["source"], providers))
+    provider_rows = summarise_providers(provider_evidence, providers, company_domain)
+
     rows = summarise(evidence, company_domain)
     seen = set()
     sources = []
@@ -90,6 +98,8 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "channel": classify_channel(rows),
         "methods": rows,
         "evidence": evidence,
+        "providers": provider_rows,
+        "provider_evidence": provider_evidence,
         "sources": sources,
         "skipped": skipped,
         "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),

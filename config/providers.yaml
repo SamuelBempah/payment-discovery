@@ -1,0 +1,104 @@
+# Payment Service Providers (PSPs) TillScout looks for.
+#   text: names that appear in page wording (matched as whole words, any case)
+#   code: web addresses found inside a page's own code (scripts, frames, forms, links, logos)
+# Only addresses that are specific to the provider belong under "code".
+Paystack:
+  region: Africa
+  text: [Paystack]
+  code: [js.paystack.co, checkout.paystack.com, paystack.com]
+Flutterwave:
+  region: Africa
+  text: [Flutterwave]
+  code: [checkout.flutterwave.com, api.flutterwave.com, flutterwave.com]
+Hubtel:
+  region: Ghana
+  text: [Hubtel]
+  code: [hubtel.com]
+ExpressPay:
+  region: Ghana
+  text: [ExpressPay]
+  code: [expresspaygh.com]
+Slydepay:
+  region: Ghana
+  text: [Slydepay]
+  code: [slydepay.com]
+Payswitch (theteller):
+  region: Ghana
+  text: [Payswitch, theteller]
+  code: [theteller.net, payswitch.com.gh]
+Zeepay:
+  region: Ghana
+  text: [Zeepay]
+  code: [zeepay.com]
+GhIPSS:
+  region: Ghana
+  text: [GhIPSS, "gh-link", "GhanaPay"]
+  code: [ghipss.net]
+Interswitch:
+  region: Africa
+  text: [Interswitch]
+  code: [interswitchng.com, interswitchgroup.com]
+DPO Group:
+  region: Africa
+  text: [DPO Group, DPO Pay, Direct Pay Online]
+  code: [directpay.online, dpogroup.com]
+Pesapal:
+  region: Africa
+  text: [Pesapal]
+  code: [pesapal.com]
+Cellulant (Tingg):
+  region: Africa
+  text: [Cellulant, Tingg]
+  code: [tingg.africa, cellulant.io]
+Stripe:
+  region: Global
+  text: [Stripe]
+  code: [js.stripe.com, checkout.stripe.com, api.stripe.com, stripe.network]
+PayPal:
+  region: Global
+  text: [PayPal]
+  code: [paypal.com, paypalobjects.com]
+Adyen:
+  region: Global
+  text: [Adyen]
+  code: [adyen.com]
+Checkout.com:
+  region: Global
+  text: [Checkout.com]
+  code: [cdn.checkout.com, frames.checkout.com]
+Braintree:
+  region: Global
+  text: [Braintree]
+  code: [braintreegateway.com, braintree-api.com]
+Worldpay:
+  region: Global
+  text: [Worldpay]
+  code: [worldpay.com]
+Square:
+  region: Global
+  text: ["Square Payments", "Square Checkout"]
+  code: [squareup.com, squarecdn.com]
+2Checkout (Verifone):
+  region: Global
+  text: [2Checkout, Verifone]
+  code: [2checkout.com, verifone.cloud]
+Razorpay:
+  region: Global
+  text: [Razorpay]
+  code: [checkout.razorpay.com, razorpay.com]
+PayU:
+  region: Global
+  text: [PayU]
+  code: [payu.com, payu.in, payumoney.com]
+Mollie:
+  region: Global
+  text: [Mollie]
+  code: [js.mollie.com, mollie.com]
+Klarna:
+  region: Global
+  text: [Klarna]
+  code: [klarna.com, klarnacdn.net]
+CyberSource:
+  region: Global
+  text: [CyberSource]
+  code: [cybersource.com]

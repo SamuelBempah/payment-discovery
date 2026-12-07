@@ -206,6 +206,10 @@ def selftest(report_path):
             ok = False
             lines.append(f"FAIL {name}: {error!r}")
 
+    def provider_list():
+        from src.providers import load_providers
+        assert "Paystack" in load_providers()
+
     def ui_files():
         for name in ("index.html", "style.css", "app.js", "splash.js"):
             assert os.path.exists(resource_path(f"ui/{name}")), name
@@ -254,6 +258,7 @@ def selftest(report_path):
     check("app icon bundled", icon_file)
     check("ui files bundled", ui_files)
     check("keyword list bundled", keywords)
+    check("payment provider list bundled", provider_list)
     check("history database", history)
     check("window toolkit", window_toolkit)
     check("browser driver", browser_driver)

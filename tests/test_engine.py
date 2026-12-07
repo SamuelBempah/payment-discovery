@@ -134,7 +134,7 @@ def test_exports_neutralise_spreadsheet_formulas(tmp_path):
     assert first[0].startswith("'=")
     sheet = load_workbook(xlsx_path)["Evidence"]
     assert sheet["E2"].value.startswith("'@")
-    assert load_workbook(xlsx_path).sheetnames == ["Summary", "Evidence", "Sources"]
+    assert load_workbook(xlsx_path).sheetnames == ["Summary", "Evidence", "Providers", "Provider evidence", "Sources"]
 
 
 def test_user_keyword_file_overrides_and_bad_file_is_ignored(tmp_path, monkeypatch):
