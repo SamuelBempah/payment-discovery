@@ -47,11 +47,28 @@
     { id: 2, company: "SBMind Technologies", website: "https://www.sbmindtechnologies.com/", status: "ok", channel: "Undetermined", methods: 0, created: sample.created },
   ];
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  let settings = { max_pages: 8, use_browser: true };
+  let settings = { max_pages: 8, use_browser: true, auto_update: true };
 
   const api = {
-    app_info: async () => ({ version: "1.0.1 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),
+    app_info: async () => ({ version: "1.1.0 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),
     get_settings: async () => settings,
+    check_update: async () => {
+      await wait(900);
+      return { ok: true, available: true, current: "1.1.0", version: "1.1.9", size: 160e6,
+               notes: "Smoother animations, loading states and automatic updates." };
+    },
+    install_update: async () => {
+      (async () => {
+        for (let p = 0; p <= 100; p += 4) {
+          await wait(90);
+          window.TS.onUpdateProgress({ stage: "download", percent: p, message: "Downloading " + Math.round(1.6 * p) + " of 160 MB" });
+        }
+        window.TS.onUpdateProgress({ stage: "verify", percent: 100, message: "Verifying download…" });
+        await wait(700);
+        window.TS.onUpdateProgress({ stage: "restart", percent: 100, message: "Restarting…" });
+      })();
+      return { ok: true };
+    },
     update_settings: async (values) => { await wait(500); settings = values; return settings; },
     search_candidates: async (name) => {
       await wait(1400);

@@ -24,6 +24,21 @@
       <button class="nav-btn" data-view="settings"><span class="nav-ico">&#9881;</span>Settings</button>
     </nav>
     <div class="rail-foot">
+      <div class="update-card" id="update-card" hidden>
+        <div class="uc-top">
+          <span class="uc-badge mono">UPDATE READY</span>
+          <span class="uc-ver mono" id="uc-ver"></span>
+        </div>
+        <p class="uc-notes" id="uc-notes"></p>
+        <div class="uc-progress" id="uc-progress" hidden>
+          <div class="bar"><div class="bar-fill" id="uc-bar"></div></div>
+          <span class="uc-msg mono" id="uc-msg"></span>
+        </div>
+        <div class="uc-actions" id="uc-actions">
+          <button class="btn btn-sm btn-signal" id="uc-go" type="button">Update now</button>
+          <button class="btn btn-sm btn-ghost" id="uc-later" type="button">Later</button>
+        </div>
+      </div>
       <div class="rail-note">Reads public pages only. Respects robots.txt.</div>
       <div class="rail-ver mono" id="ver">v1.0.0</div>
     </div>
@@ -133,6 +148,17 @@
 
         <div class="card setting">
           <div>
+            <h3>Updates</h3>
+            <p class="muted" id="upd-status"></p>
+          </div>
+          <div class="setting-actions">
+            <button id="upd-check" class="btn btn-ghost" type="button">Check now</button>
+            <label class="switch" title="Check for updates when TillScout starts"><input id="set-autoupdate" type="checkbox"><span></span></label>
+          </div>
+        </div>
+
+        <div class="card setting">
+          <div>
             <h3>Data folder</h3>
             <p class="muted mono" id="set-dir"></p>
           </div>
@@ -145,6 +171,7 @@
 
   </main>
 </div>
+<div id="fps" class="fps mono" hidden></div>
 <div id="toast" class="toast" role="status" hidden></div>
 <script src="mock.js"></script>
 <script src="app.js"></script>
