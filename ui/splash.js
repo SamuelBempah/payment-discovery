@@ -1,4 +1,4 @@
-// Plays the logo intro, then zooms through it into the app. Click or any key skips it.
+// Plays the logo intro, then fades into the app. Click or any key skips it.
 (function () {
   var splash = document.getElementById("splash");
   if (!splash) return;
