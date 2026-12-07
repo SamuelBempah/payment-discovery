@@ -13,6 +13,7 @@ OutputDir=Output
 Compression=lzma2
 DisableProgramGroupPage=yes
 UninstallDisplayIcon={app}\TillScout.exe
+SetupIconFile=assets\tillscout.ico
 [Files]
 Source: "dist\TillScout.exe"; DestDir: "{app}"
 [Icons]

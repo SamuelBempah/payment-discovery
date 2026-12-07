@@ -17,6 +17,7 @@ if sys.stderr is None:
 from src import engine, export, storage, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
+from src import windowstate
 from src.settings import load_settings, save_settings
 
 VERSION = "1.1.0"
@@ -245,6 +246,12 @@ def selftest(report_path):
         found = find_payment_terms("<p>We accept Visa and Apple Pay.</p>", "https://t.example", load_keywords())
         assert {f["term"] for f in found} >= {"Visa", "Apple Pay"}
 
+    def icon_file():
+        path = resource_path("assets/tillscout.ico")
+        with open(path, "rb") as handle:
+            assert handle.read(4) == b"\x00\x00\x01\x00", "not an .ico file"
+
+    check("app icon bundled", icon_file)
     check("ui files bundled", ui_files)
     check("keyword list bundled", keywords)
     check("history database", history)
@@ -269,20 +276,46 @@ def main():
     import webview
 
     api = Api()
+    saved = windowstate.load()
+    try:
+        screens = list(webview.screens)
+    except Exception:
+        screens = []
+    if saved and not windowstate.on_screen(saved, screens):
+        saved = None
+    # First run (or the saved spot is gone): open maximized so it never lands half off-screen.
+    options = {"maximized": True} if not saved else {
+        "maximized": saved["maximized"], "x": saved["x"], "y": saved["y"],
+        "width": saved["width"], "height": saved["height"]}
+    if "width" not in options:
+        options.update(width=1240, height=820)
     window = webview.create_window(
         "TillScout",
         url=resource_path("ui/index.html"),
         js_api=api,
-        width=1240,
-        height=820,
-        min_size=(980, 640),
+        min_size=(windowstate.MIN_W, windowstate.MIN_H),
         background_color="#090E13",
+        **options,
     )
     api._window = window
+
+    def remember():
+        try:
+            maximized = "Maximized" in str(window.native.WindowState)
+        except Exception:
+            maximized = False
+        keep = dict(saved) if saved else {"x": 80, "y": 60, "width": 1240, "height": 820}
+        if not maximized and window.width >= windowstate.MIN_W and window.height >= windowstate.MIN_H:
+            keep = {"x": int(window.x), "y": int(window.y),
+                    "width": int(window.width), "height": int(window.height)}
+        keep["maximized"] = maximized
+        windowstate.save(keep)
+
+    window.events.closing += remember
     # Keep painting on the GPU and scrolling smooth; the page draws at the monitor's refresh rate.
     os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
                           "--enable-gpu-rasterization --enable-zero-copy --enable-smooth-scrolling")
-    webview.start(debug="--debug" in sys.argv)
+    webview.start(debug="--debug" in sys.argv, icon=resource_path("assets/tillscout.ico"))
 
 
 if __name__ == "__main__":
