@@ -1,0 +1,96 @@
+import time
+from datetime import datetime, timezone
+
+import tldextract
+
+from .discover import find_links, rank_links
+from .extract import find_payment_terms, load_keywords
+from .fetcher import get_page
+from .find_website import rank_candidates, search_payment_snippets, search_websites
+from .score import classify_channel, summarise
+
+
+class Stopped(Exception):
+    """Raised when the officer presses Stop."""
+
+
+def domain_of(url):
+    return tldextract.extract(url).top_domain_under_public_suffix.lower()
+
+
+def find_candidates(company_name, limit=5):
+    return rank_candidates(company_name, search_websites(company_name))[:limit]
+
+
+def investigate(company_name, website, progress=None, should_stop=None,
+                max_pages=8, use_browser=True, delay=1.0):
+    emit = progress or (lambda event: None)
+    stopped = should_stop or (lambda: False)
+
+    def step(stage, message, percent):
+        if stopped():
+            raise Stopped()
+        emit({"stage": stage, "message": message, "percent": percent})
+
+    company_domain = domain_of(website)
+    pages = []
+    skipped = []
+    status = "ok"
+    blocked_reason = ""
+
+    step("site", f"Opening {website}", 4)
+    home = get_page(website, use_browser=use_browser)
+
+    if home["ok"]:
+        pages.append({"url": home["url"], "html": home["html"], "source": "company website"})
+        links = find_links(home["html"], home["url"])
+        best = rank_links(links, max_pages=max_pages)
+        step("pages", f"Found {len(links)} links; reading the {len(best)} most promising", 20)
+
+        for index, item in enumerate(best, start=1):
+            label = item["text"] or item["url"]
+            step("pages", f"Reading: {label}", 20 + int(45 * index / max(len(best), 1)))
+            time.sleep(delay)
+            extra = get_page(item["url"], use_browser=use_browser)
+            if extra["ok"]:
+                pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
+            else:
+                skipped.append({"url": item["url"], "error": extra["error"]})
+    else:
+        status = "blocked"
+        blocked_reason = home["error"]
+        step("pages", "Website could not be read - flagged for a manual check", 65)
+
+    step("search", "Searching public sources for payment information", 72)
+    pages.extend(search_payment_snippets(company_name))
+
+    step("score", "Matching payment terms and scoring the evidence", 90)
+    keywords = load_keywords()
+    evidence = []
+    for checked in pages:
+        for found in find_payment_terms(checked["html"], checked["url"], keywords):
+            found["source"] = checked["source"]
+            evidence.append(found)
+
+    rows = summarise(evidence, company_domain)
+    seen = set()
+    sources = []
+    for checked in pages:
+        if checked["url"] not in seen:
+            seen.add(checked["url"])
+            sources.append({"url": checked["url"], "source": checked["source"]})
+
+    emit({"stage": "score", "message": "Done", "percent": 100})
+    return {
+        "company": company_name,
+        "website": website,
+        "domain": company_domain,
+        "status": status,
+        "blocked_reason": blocked_reason,
+        "channel": classify_channel(rows),
+        "methods": rows,
+        "evidence": evidence,
+        "sources": sources,
+        "skipped": skipped,
+        "created": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+    }

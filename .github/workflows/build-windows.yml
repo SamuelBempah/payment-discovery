@@ -1,0 +1,93 @@
+name: build-windows
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: "Publish a GitHub Release for the VERSION in app.py"
+        type: boolean
+        default: false
+  push:
+    branches: ["desktop-app"]
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12", cache: pip }
+      - run: pip install -r requirements.txt pyinstaller
+      - name: Tests
+        run: python -m pytest -q
+      - name: Build TillScout.exe (single file, no Python needed to run it)
+        run: >
+          pyinstaller --onefile --windowed --name TillScout
+          --add-data "ui;ui" --add-data "config;config"
+          --collect-all playwright --collect-all webview --collect-all ddgs
+          --collect-all pythonnet --collect-all clr_loader --collect-data tldextract
+          --noconfirm app.py
+      - name: Self-test the packaged exe
+        shell: pwsh
+        run: |
+          $report = Join-Path $PWD "selftest.txt"
+          $p = Start-Process dist\TillScout.exe -ArgumentList "--selftest", $report -Wait -PassThru
+          if (Test-Path $report) { Get-Content $report } else { Write-Host "No self-test report was written." }
+          if ($p.ExitCode -ne 0) { exit 1 }
+      - name: Smoke test - the window opens and stays open
+        shell: pwsh
+        run: |
+          $p = Start-Process dist\TillScout.exe -PassThru
+          Start-Sleep -Seconds 14
+          if ($p.HasExited) { Write-Host "TillScout exited early with code $($p.ExitCode)"; exit 1 }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $screen = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bitmap = New-Object System.Drawing.Bitmap $screen.Width, $screen.Height
+          [System.Drawing.Graphics]::FromImage($bitmap).CopyFromScreen($screen.Location, [System.Drawing.Point]::Empty, $screen.Size)
+          $bitmap.Save((Join-Path $PWD "smoke.png"))
+          Stop-Process -Id $p.Id -Force
+      - name: Checksums
+        shell: pwsh
+        run: |
+          $out = foreach ($f in "TillScout.exe") { "$((Get-FileHash "dist\$f" -Algorithm SHA256).Hash.ToLower())  $f" }
+          $out | Set-Content -Encoding ascii dist\SHA256SUMS.txt
+          Get-Content dist\SHA256SUMS.txt
+      - name: Per-user installer (no admin needed to run it)
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path app.py -Pattern '^VERSION = "([\d.]+)"').Matches[0].Groups[1].Value
+          choco install innosetup -y --no-progress
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer.iss
+        continue-on-error: true
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TillScout-Windows
+          path: |
+            dist/TillScout.exe
+            dist/SHA256SUMS.txt
+            Output/TillScout-Setup.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-screenshot
+          path: smoke.png
+          if-no-files-found: ignore
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Select-String -Path app.py -Pattern '^VERSION = "([\d.]+)"').Matches[0].Groups[1].Value
+          "v=$v" >> $env:GITHUB_OUTPUT
+      - name: Publish release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.ver.outputs.v }}
+          target_commitish: ${{ github.sha }}
+          name: TillScout ${{ steps.ver.outputs.v }}
+          files: |
+            dist/TillScout.exe
+            dist/SHA256SUMS.txt
+            Output/TillScout-Setup.exe
+          generate_release_notes: true

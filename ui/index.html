@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TillScout</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="shell">
+
+  <aside class="rail">
+    <div class="brand">
+      <svg class="mark" viewBox="0 0 32 32" aria-hidden="true">
+        <circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" stroke-width="2"/>
+        <path d="M16 2v6M16 24v6M2 16h6M24 16h6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+        <circle cx="16" cy="16" r="3.4" class="mark-dot"/>
+      </svg>
+      <span class="brand-name">TillScout</span>
+    </div>
+    <nav class="nav">
+      <button class="nav-btn is-active" data-view="scan"><span class="nav-ico">&#9678;</span>Investigate</button>
+      <button class="nav-btn" data-view="history"><span class="nav-ico">&#9636;</span>History</button>
+      <button class="nav-btn" data-view="settings"><span class="nav-ico">&#9881;</span>Settings</button>
+    </nav>
+    <div class="rail-foot">
+      <div class="rail-note">Reads public pages only. Respects robots.txt.</div>
+      <div class="rail-ver mono" id="ver">v1.0.0</div>
+    </div>
+  </aside>
+
+  <main class="main">
+
+    <!-- ============ INVESTIGATE ============ -->
+    <section id="view-scan" class="view">
+
+      <div id="st-idle" class="stage hero">
+        <p class="eyebrow mono">PAYMENT CHANNEL DISCOVERY</p>
+        <h1>How does this organisation<br>get paid?</h1>
+        <p class="lede">Type a company name. TillScout finds its website, reads the pages that talk about payment, checks public sources, and shows every payment method with the evidence behind it.</p>
+        <form id="scan-form" class="finder" autocomplete="off">
+          <input id="company" class="input input-lg" type="text" placeholder="Company name, e.g. Jumia Ghana" spellcheck="false" autofocus>
+          <button class="btn btn-signal btn-lg" type="submit">Find website</button>
+        </form>
+        <button id="toggle-manual" class="link-btn" type="button">I already know the website</button>
+        <div id="manual-wrap" class="manual" hidden>
+          <input id="manual-url" class="input" type="text" placeholder="https://www.example.com" spellcheck="false">
+        </div>
+      </div>
+
+      <div id="st-searching" class="stage center" hidden>
+        <div class="radar"><span></span><span></span><span></span></div>
+        <h2>Finding the official website</h2>
+        <p class="muted">Searching the web for the most likely match.</p>
+      </div>
+
+      <div id="st-candidates" class="stage narrow" hidden>
+        <p class="eyebrow mono">STEP 1 OF 2</p>
+        <h2>Confirm the website</h2>
+        <p class="muted">Pick the official site for <strong id="cand-company"></strong>. A wrong site gives wrong answers, so check the address.</p>
+        <div id="cand-list" class="cand-list"></div>
+        <div class="row-actions">
+          <button id="cand-back" class="btn btn-ghost" type="button">Back</button>
+          <button id="cand-go" class="btn btn-signal" type="button">Investigate this site</button>
+        </div>
+      </div>
+
+      <div id="st-running" class="stage narrow" hidden>
+        <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>INVESTIGATING<span class="elapsed" id="elapsed">0:00</span></p>
+        <h2 id="run-title">Working…</h2>
+        <p class="muted mono" id="run-site"></p>
+        <ol class="steps" id="steps">
+          <li data-stage="site"><span class="dot"></span>Open the website</li>
+          <li data-stage="pages"><span class="dot"></span>Read payment-related pages</li>
+          <li data-stage="search"><span class="dot"></span>Check public sources</li>
+          <li data-stage="score"><span class="dot"></span>Score the evidence</li>
+        </ol>
+        <div class="bar"><div class="bar-fill" id="bar"></div></div>
+        <div class="log mono" id="log" aria-live="polite"></div>
+        <div class="row-actions"><button id="run-stop" class="btn btn-ghost" type="button">Stop</button></div>
+      </div>
+
+      <div id="st-loading" class="stage center" hidden>
+        <div class="spinner spinner-lg" aria-hidden="true"></div>
+        <h2>Loading report</h2>
+        <p class="muted">One moment.</p>
+      </div>
+
+      <div id="st-result" class="stage wide" hidden></div>
+    </section>
+
+    <!-- ============ HISTORY ============ -->
+    <section id="view-history" class="view" hidden>
+      <div class="stage wide">
+        <p class="eyebrow mono">PREVIOUS INVESTIGATIONS</p>
+        <h2>History</h2>
+        <div id="history-list"></div>
+      </div>
+    </section>
+
+    <!-- ============ SETTINGS ============ -->
+    <section id="view-settings" class="view" hidden>
+      <div class="stage narrow">
+        <p class="eyebrow mono">PREFERENCES</p>
+        <div class="h-row"><h2>Settings</h2><span class="save-status mono" id="save-status" hidden></span></div>
+
+        <div class="card setting">
+          <div>
+            <h3>Pages to read per website</h3>
+            <p class="muted">More pages find more evidence but take longer.</p>
+          </div>
+          <div class="slider">
+            <input id="set-pages" type="range" min="3" max="12" step="1">
+            <span id="set-pages-val" class="mono"></span>
+          </div>
+        </div>
+
+        <div class="card setting">
+          <div>
+            <h3>Use a real browser when needed</h3>
+            <p class="muted">Opens Edge or Chrome invisibly for sites that draw their pages with JavaScript.</p>
+          </div>
+          <label class="switch"><input id="set-browser" type="checkbox"><span></span></label>
+        </div>
+
+        <div class="card setting">
+          <div>
+            <h3>Payment keyword list</h3>
+            <p class="muted">Add or remove the words TillScout searches for. Save the file, then run a new investigation.</p>
+          </div>
+          <button id="set-keywords" class="btn btn-ghost" type="button">Edit keywords</button>
+        </div>
+
+        <div class="card setting">
+          <div>
+            <h3>Data folder</h3>
+            <p class="muted mono" id="set-dir"></p>
+          </div>
+          <button id="set-open" class="btn btn-ghost" type="button">Open folder</button>
+        </div>
+
+        <p class="fine">Findings are indicative. They show what a site and public sources <em>state</em>, not what a payment processor actually handles. Check the evidence before acting on a result.</p>
+      </div>
+    </section>
+
+  </main>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+<script src="mock.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
