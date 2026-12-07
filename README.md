@@ -45,3 +45,19 @@ python -m pytest -q                  # tests
 ## Keyword list
 `config/keywords.yaml` is the default. In the app: Settings → *Edit keywords* opens your own copy
 (saved in the data folder and used instead of the default).
+
+## Auto-update
+
+Every push to `desktop-app` builds the exe on GitHub Actions, stamps the version as `MAJOR.MINOR.<run number>`, and publishes a GitHub Release with `TillScout.exe` and `SHA256SUMS.txt`. The installed app checks the latest release on start (and from Settings > Updates), downloads it, verifies the SHA-256, then swaps itself and restarts.
+
+An installed app can only read **public** releases. This repo is private, so choose one:
+
+1. Make the repo public.
+2. Create a separate public repo for releases, then add the secret `UPDATES_TOKEN` (a token with write access to it) and the variable `UPDATES_REPO` (`owner/name`) to this repo.
+3. Leave it as is: the app still works but will not find updates.
+
+The first build with the updater must be installed by hand. Updates apply only to the packaged exe in a folder the user can write to.
+
+## Smoothness
+
+The UI animates only `transform` and `opacity`, batches DOM writes with `requestAnimationFrame`, and enables GPU rasterisation in WebView2, so it follows your monitor's refresh rate (120 Hz on a 120 Hz display). Press Ctrl+Shift+F to show a live FPS meter.

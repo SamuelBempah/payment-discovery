@@ -15,6 +15,7 @@
   --warn: #f5b94a;
   --bad: #ff7a7a;
   --shadow: 0 18px 50px rgba(0, 0, 0, 0.35);
+  --ease: cubic-bezier(0.22, 1, 0.36, 1);
   --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, sans-serif;
   --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, "SF Mono", Menlo, monospace;
   color-scheme: dark;
@@ -70,7 +71,7 @@ button { font-family: inherit; }
 }
 .main { overflow-y: auto; position: relative; }
 .view { min-height: 100%; padding: 56px 48px 72px; }
-.stage { margin: 0 auto; animation: rise 0.35s ease both; }
+.stage { margin: 0 auto; animation: rise 0.35s var(--ease) both; }
 .stage.narrow { max-width: 640px; }
 .stage.wide { max-width: 980px; }
 .stage.hero { max-width: 700px; padding-top: 7vh; }
@@ -190,9 +191,8 @@ h3 { font-size: 15px; font-weight: 600; }
 .steps li.is-active .dot { border-color: var(--signal); animation: pulse 1.2s ease-in-out infinite; }
 .steps li.is-done { color: var(--muted); }
 .steps li.is-done .dot { background: var(--signal); border-color: var(--signal); }
-@keyframes pulse { 50% { box-shadow: 0 0 0 6px color-mix(in srgb, var(--signal) 20%, transparent); } }
 .bar { height: 6px; background: var(--panel-2); border-radius: 99px; overflow: hidden; }
-.bar-fill { height: 100%; width: 0%; background: var(--signal); border-radius: 99px; transition: width 0.5s ease; position: relative; overflow: hidden; }
+.bar-fill { height: 100%; width: 100%; background: var(--signal); border-radius: 99px; transform: scaleX(0.02); transform-origin: left center; transition: transform 0.5s var(--ease); will-change: transform; position: relative; overflow: hidden; }
 .bar-fill::after {
   content: ""; position: absolute; inset: 0;
   background: linear-gradient(90deg, transparent, rgba(255,255,255,0.45), transparent);
@@ -375,3 +375,43 @@ details[open] .chev { transform: rotate(90deg); }
 .h-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .save-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
 .save-status.done { color: var(--good); }
+
+
+/* ---------- smoothness: animate only transform/opacity, keep work off the main thread ---------- */
+.main { overscroll-behavior: contain; }
+.card, .cat { contain: layout style; }
+.hist-row, .src-row, details.method { content-visibility: auto; contain-intrinsic-size: auto 54px; }
+.cand, .tile, .cat { animation: rise 0.45s var(--ease) both; animation-delay: calc(var(--i, 0) * 45ms); }
+#st-result { animation: none; }
+details[open] > .ev { animation: rise 0.25s var(--ease) both; }
+.toast { animation: toast-in 0.3s var(--ease) both; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 10px); } to { opacity: 1; transform: translate(-50%, 0); } }
+.btn, .nav-btn, .cand { transition-timing-function: var(--ease); }
+.hero::before { will-change: transform; }
+
+/* frame-rate meter (Ctrl+Shift+F) */
+.fps {
+  position: fixed; top: 10px; right: 12px; z-index: 30; padding: 5px 10px; border-radius: 10px;
+  background: color-mix(in srgb, var(--bg) 88%, black); border: 1px solid var(--line);
+  color: var(--signal); font-size: 12px; pointer-events: none;
+}
+
+/* ---------- update card ---------- */
+.update-card {
+  margin: 0 0 14px; padding: 12px; border-radius: 14px;
+  border: 1px solid color-mix(in srgb, var(--signal) 55%, var(--line));
+  background: color-mix(in srgb, var(--signal) 8%, var(--panel));
+  animation: rise 0.4s var(--ease) both;
+}
+.uc-top { display: flex; flex-direction: column; gap: 3px; }
+.uc-badge { color: var(--signal); font-size: 10.5px; letter-spacing: 0.16em; }
+.uc-ver { font-size: 12px; color: var(--text); }
+.uc-notes {
+  color: var(--muted); font-size: 12px; line-height: 1.4; margin: 8px 0 10px;
+  display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden;
+}
+.uc-actions { display: flex; gap: 6px; }
+.uc-actions .btn { flex: 1; padding: 7px 8px; }
+.uc-progress { margin: 4px 0 2px; }
+.uc-msg { display: block; margin-top: 8px; font-size: 11px; color: var(--muted); }
+.setting-actions { display: flex; align-items: center; gap: 14px; }

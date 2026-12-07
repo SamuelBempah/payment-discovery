@@ -8,7 +8,7 @@ on:
         default: false
   push:
     branches: ["desktop-app"]
-    tags: ["v*"]
+    paths-ignore: ["**.md"]
 permissions:
   contents: write
 jobs:
@@ -18,13 +18,25 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12", cache: pip }
+      - name: Stamp version and update source
+        id: ver
+        shell: pwsh
+        run: |
+          $base = (Select-String -Path app.py -Pattern '^VERSION = "(\d+\.\d+)\.\d+"').Matches[0].Groups[1].Value
+          $v = "$base.${{ github.run_number }}"
+          (Get-Content app.py) -replace '^VERSION = ".*"', "VERSION = `"$v`"" | Set-Content -Encoding utf8 app.py
+          $repo = "${{ vars.UPDATES_REPO || github.repository }}"
+          "{`"repo`": `"$repo`"}" | Set-Content -Encoding ascii update_source.json
+          "v=$v" >> $env:GITHUB_OUTPUT
+          "VERSION=$v" >> $env:GITHUB_ENV
+          Write-Host "Version $v, updates from $repo"
       - run: pip install -r requirements.txt pyinstaller
       - name: Tests
         run: python -m pytest -q
       - name: Build TillScout.exe (single file, no Python needed to run it)
         run: >
           pyinstaller --onefile --windowed --name TillScout
-          --add-data "ui;ui" --add-data "config;config"
+          --add-data "ui;ui" --add-data "config;config" --add-data "update_source.json;."
           --collect-all playwright --collect-all webview --collect-all ddgs
           --collect-all pythonnet --collect-all clr_loader --collect-data tldextract
           --noconfirm app.py
@@ -56,7 +68,7 @@ jobs:
       - name: Per-user installer (no admin needed to run it)
         shell: pwsh
         run: |
-          $v = (Select-String -Path app.py -Pattern '^VERSION = "([\d.]+)"').Matches[0].Groups[1].Value
+          $v = $env:VERSION
           choco install innosetup -y --no-progress
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer.iss
         continue-on-error: true
@@ -73,21 +85,16 @@ jobs:
           name: smoke-screenshot
           path: smoke.png
           if-no-files-found: ignore
-      - name: Read version
-        id: ver
-        shell: pwsh
+      - name: Publish release (this is what installed apps check for updates)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.UPDATES_TOKEN || github.token }}
+          REPO: ${{ vars.UPDATES_REPO || github.repository }}
         run: |
-          $v = (Select-String -Path app.py -Pattern '^VERSION = "([\d.]+)"').Matches[0].Groups[1].Value
-          "v=$v" >> $env:GITHUB_OUTPUT
-      - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v') || inputs.release
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v${{ steps.ver.outputs.v }}
-          target_commitish: ${{ github.sha }}
-          name: TillScout ${{ steps.ver.outputs.v }}
-          files: |
-            dist/TillScout.exe
-            dist/SHA256SUMS.txt
-            Output/TillScout-Setup.exe
-          generate_release_notes: true
+          git log -1 --pretty=%B | grep -v -e '^Co-Authored-By' -e '^Claude-Session' > notes.txt || true
+          [ -s notes.txt ] || echo "TillScout $VERSION" > notes.txt
+          files="dist/TillScout.exe dist/SHA256SUMS.txt"
+          [ -f Output/TillScout-Setup.exe ] && files="$files Output/TillScout-Setup.exe"
+          target=""
+          [ "$REPO" = "${{ github.repository }}" ] && target="--target ${{ github.sha }}"
+          gh release create "v$VERSION" $files --repo "$REPO" $target --title "TillScout $VERSION" --notes-file notes.txt

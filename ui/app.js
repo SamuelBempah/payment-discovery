@@ -147,7 +147,7 @@ function renderCandidates() {
   state.picked = state.candidates.length ? state.candidates[0].url : "";
 
   state.candidates.forEach((candidate, index) => {
-    const card = h("div", { class: "cand" + (index === 0 ? " is-picked" : ""), tabindex: "0", role: "radio" },
+    const card = h("div", { class: "cand" + (index === 0 ? " is-picked" : ""), tabindex: "0", role: "radio", style: "--i:" + index },
       h("span", { class: "radio" }),
       h("div", {},
         h("div", { class: "cand-title" }, candidate.title || candidate.domain,
@@ -206,7 +206,9 @@ async function startRun(name, url) {
 function resetRunUi(name, url) {
   $("#run-title").textContent = name;
   $("#run-site").textContent = url;
-  $("#bar").style.width = "2%";
+  latestProgress = null;
+  queuedLogs = [];
+  $("#bar").style.transform = "scaleX(0.02)";
   setBusy($("#run-stop"), false);
   $("#log").replaceChildren();
   document.querySelectorAll("#steps li").forEach((li) => li.classList.remove("is-active", "is-done"));
@@ -220,19 +222,35 @@ function log(message) {
 }
 
 const ORDER = ["site", "pages", "search", "score"];
+let latestProgress = null;
+let queuedLogs = [];
+let frameQueued = false;
 
-window.TS = {
-  onProgress(event) {
+/* Progress events can arrive faster than the screen refreshes; apply them once per frame. */
+function flushProgress() {
+  frameQueued = false;
+  const event = latestProgress;
+  latestProgress = null;
+  if (event) {
     const at = ORDER.indexOf(event.stage);
     document.querySelectorAll("#steps li").forEach((li) => {
       const index = ORDER.indexOf(li.dataset.stage);
       li.classList.toggle("is-done", index < at || event.percent >= 100);
       li.classList.toggle("is-active", index === at && event.percent < 100);
     });
-    $("#bar").style.width = Math.max(2, event.percent) + "%";
-    log(event.message);
+    $("#bar").style.transform = "scaleX(" + Math.max(0.02, event.percent / 100) + ")";
+  }
+  for (const line of queuedLogs.splice(0)) log(line);
+}
+
+window.TS = {
+  onProgress(event) {
+    latestProgress = event;
+    queuedLogs.push(event.message);
+    if (!frameQueued) { frameQueued = true; requestAnimationFrame(flushProgress); }
   },
   onDone(result) {
+    flushProgress();
     state.running = false;
     stopClock();
     renderResult(result);
@@ -372,6 +390,8 @@ function renderResult(result) {
 
   root.append(h("p", { class: "fine" },
     "Indicative only. A match means a page or source states the payment method; it does not prove the organisation processes it. Search-result evidence counts for less than the company's own pages."));
+
+  root.querySelectorAll(".tile, .cat").forEach((node, index) => node.style.setProperty("--i", Math.min(index, 9)));
 }
 
 function tile(label, value, small) {
@@ -458,7 +478,9 @@ async function loadSettings() {
   $("#set-pages").value = settings.max_pages;
   $("#set-pages-val").textContent = settings.max_pages;
   $("#set-browser").checked = settings.use_browser;
+  $("#set-autoupdate").checked = settings.auto_update;
   $("#set-dir").textContent = info.data_dir;
+  if (!$("#upd-status").textContent) setUpdateStatus("Running v" + info.version + ".");
 }
 
 function queueSave() {
@@ -469,9 +491,81 @@ function queueSave() {
     await api().update_settings({
       max_pages: Number($("#set-pages").value),
       use_browser: $("#set-browser").checked,
+      auto_update: $("#set-autoupdate").checked,
     });
     showSaveStatus("saved");
   }, 350);
+}
+
+/* ---------- updates ---------- */
+function setUpdateStatus(text) { $("#upd-status").textContent = text; }
+
+function showUpdateCard(info) {
+  $("#uc-ver").textContent = "v" + info.current + " → v" + info.version;
+  $("#uc-notes").textContent = info.notes || "A newer version is ready.";
+  $("#uc-progress").hidden = true;
+  $("#uc-actions").hidden = false;
+  setBusy($("#uc-go"), false);
+  $("#update-card").hidden = false;
+}
+
+async function checkUpdates(manual) {
+  if (manual) setUpdateStatus("Checking…");
+  let info;
+  try { info = await api().check_update(); } catch (error) { info = { ok: false, error: "Could not check for updates." }; }
+  if (!info.ok) { if (manual) setUpdateStatus(info.error); return; }
+  if (info.available) {
+    showUpdateCard(info);
+    setUpdateStatus("Version " + info.version + " is available.");
+  } else if (manual) {
+    setUpdateStatus("You're on the latest version (v" + info.current + ").");
+  }
+}
+
+async function installUpdate() {
+  const go = $("#uc-go");
+  setBusy(go, true, "Starting…");
+  const outcome = await api().install_update();
+  if (!outcome.ok) { setBusy(go, false); toast(outcome.error || "Could not start the update."); return; }
+  $("#uc-actions").hidden = true;
+  $("#uc-progress").hidden = false;
+  $("#uc-bar").style.transform = "scaleX(0.02)";
+  $("#uc-msg").textContent = "Starting…";
+}
+
+Object.assign(window.TS, {
+  onUpdateProgress(event) {
+    $("#uc-bar").style.transform = "scaleX(" + Math.max(0.02, event.percent / 100) + ")";
+    $("#uc-msg").textContent = event.message;
+  },
+  onUpdateError(info) {
+    $("#uc-progress").hidden = true;
+    $("#uc-actions").hidden = false;
+    setBusy($("#uc-go"), false);
+    toast(info.message || "The update failed.");
+  },
+});
+
+/* ---------- frame-rate meter: Ctrl+Shift+F ---------- */
+const fpsMeter = { on: false, frames: 0, since: 0, worst: 0, last: 0 };
+
+function fpsLoop(now) {
+  if (!fpsMeter.on) return;
+  if (fpsMeter.last) fpsMeter.worst = Math.max(fpsMeter.worst, now - fpsMeter.last);
+  fpsMeter.last = now;
+  fpsMeter.frames++;
+  if (now - fpsMeter.since >= 500) {
+    const fps = Math.round(fpsMeter.frames * 1000 / (now - fpsMeter.since));
+    $("#fps").textContent = fps + " fps · worst " + fpsMeter.worst.toFixed(1) + " ms";
+    fpsMeter.frames = 0; fpsMeter.since = now; fpsMeter.worst = 0;
+  }
+  requestAnimationFrame(fpsLoop);
+}
+
+function toggleFps() {
+  fpsMeter.on = !fpsMeter.on;
+  $("#fps").hidden = !fpsMeter.on;
+  if (fpsMeter.on) { fpsMeter.frames = 0; fpsMeter.since = performance.now(); fpsMeter.last = 0; fpsMeter.worst = 0; requestAnimationFrame(fpsLoop); }
 }
 
 /* ---------- boot ---------- */
@@ -493,9 +587,19 @@ function wire() {
   });
   $("#set-pages").addEventListener("input", queueSave);
   $("#set-browser").addEventListener("change", queueSave);
+  $("#set-autoupdate").addEventListener("change", queueSave);
+  $("#uc-go").addEventListener("click", installUpdate);
+  $("#uc-later").addEventListener("click", () => { $("#update-card").hidden = true; });
+  $("#upd-check").addEventListener("click", (e) => withBusy(e.currentTarget, "Checking…", () => checkUpdates(true)));
+  document.addEventListener("keydown", (e) => {
+    if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "f") { e.preventDefault(); toggleFps(); }
+  });
   $("#set-keywords").addEventListener("click", () => api().open_keywords());
   $("#set-open").addEventListener("click", () => api().open_data_folder());
   api().app_info().then((info) => { $("#ver").textContent = "v" + info.version; });
+  api().get_settings().then((settings) => {
+    if (settings.auto_update) setTimeout(() => checkUpdates(false), 2500);
+  });
 }
 
 function boot() {

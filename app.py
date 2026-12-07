@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import webbrowser
 
 if sys.stdout is None:
@@ -13,12 +14,12 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import engine, export, storage
+from src import engine, export, storage, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src.settings import load_settings, save_settings
 
-VERSION = "1.0.1"
+VERSION = "1.1.0"
 
 
 def _safe_name(text):
@@ -32,6 +33,8 @@ class Api:
         self._window = None
         self._stop = threading.Event()
         self._worker = None
+        self._update_info = None
+        self._installing = False
 
     # ---- helpers -------------------------------------------------------
     def _push(self, handler, payload):
@@ -123,6 +126,43 @@ class Api:
         (export.export_xlsx if fmt == "xlsx" else export.export_csv)(result, path)
         return {"ok": True, "path": path}
 
+    # ---- updates ---------------------------------------------------------
+    def check_update(self):
+        info = updater.check_for_update(VERSION)
+        self._update_info = info if info.get("available") else None
+        return {key: value for key, value in info.items() if not key.endswith("_url")}
+
+    def install_update(self):
+        info = self._update_info
+        if not info or not info.get("available"):
+            return {"ok": False, "error": "Check for updates first."}
+        if self._installing:
+            return {"ok": False, "error": "An update is already being installed."}
+        if self._worker is not None and self._worker.is_alive():
+            return {"ok": False, "error": "Wait for the investigation to finish, then update."}
+        self._installing = True
+        threading.Thread(target=self._install, args=(info,), daemon=True).start()
+        return {"ok": True}
+
+    def _install(self, info):
+        try:
+            path = updater.download_update(info, progress=lambda e: self._push("onUpdateProgress", e))
+            self._push("onUpdateProgress", {"stage": "restart", "message": "Restarting…", "percent": 100})
+            updater.apply_update(path)
+        except updater.UpdateError as error:
+            self._installing = False
+            self._push("onUpdateError", {"message": str(error)})
+            return
+        except Exception as error:
+            self._installing = False
+            self._push("onUpdateError", {"message": "The update failed: " + str(error)[:200]})
+            return
+        time.sleep(0.8)
+        try:
+            self._window.destroy()
+        finally:
+            os._exit(0)
+
     # ---- small conveniences ---------------------------------------------
     def open_link(self, url):
         if isinstance(url, str) and url.lower().startswith(("http://", "https://")):
@@ -185,6 +225,10 @@ def selftest(report_path):
     def browser_driver():
         from playwright.sync_api import sync_playwright  # noqa: F401
 
+    def update_source():
+        assert updater.update_repo(), "update_source.json missing or invalid"
+        assert updater.parse_version(VERSION), VERSION
+
     def search_library():
         from ddgs import DDGS  # noqa: F401
 
@@ -206,6 +250,7 @@ def selftest(report_path):
     check("history database", history)
     check("window toolkit", window_toolkit)
     check("browser driver", browser_driver)
+    check("update source readable", update_source)
     check("search library", search_library)
     check("domain parsing", domain_parsing)
     check("web client and fetcher", web_client)
@@ -234,6 +279,9 @@ def main():
         background_color="#090E13",
     )
     api._window = window
+    # Keep painting on the GPU and scrolling smooth; the page draws at the monitor's refresh rate.
+    os.environ.setdefault("WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS",
+                          "--enable-gpu-rasterization --enable-zero-copy --enable-smooth-scrolling")
     webview.start(debug="--debug" in sys.argv)
 
 
