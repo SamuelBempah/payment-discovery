@@ -11,7 +11,7 @@ ELECTRONIC = {
     "Cards", "Digital wallets", "Mobile money", "Bank transfer",
     "Buy now pay later", "Digital assets",
 }
-OFFLINE = {"Physical cash", "Cash and physical"}
+OFFLINE = {"Cash and physical"}
 
 
 def label_source(found, company_domain):

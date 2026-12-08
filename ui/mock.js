@@ -15,7 +15,7 @@
     channel: "Both",
     created: new Date().toISOString(),
     methods: [
-      { category: "Physical cash", term: "pay on delivery", points: 4, confidence: "High",
+      { category: "Cash and physical", term: "pay on delivery", points: 4, confidence: "High",
         pages: { "https://www.jumia.com.gh/sp-cash-on-delivery/": "search result (company domain)",
                  "https://help.example-news.com/jumia-delivery": "search result (third party)",
                  "https://www.jumia.com.gh/help/": "search result (company domain)" } },
@@ -27,7 +27,7 @@
         pages: { "https://blog.example.org/ghana-shopping": "search result (third party)" } },
     ],
     evidence: [
-      { category: "Physical cash", term: "pay on delivery", page: "https://www.jumia.com.gh/sp-cash-on-delivery/", source: "search result",
+      { category: "Cash and physical", term: "pay on delivery", page: "https://www.jumia.com.gh/sp-cash-on-delivery/", source: "search result",
         quote: "How to Pay on Delivery | Jumia Ghana. Enjoy the pay on delivery option on Jumia! Pay on delivery allows you to make payment" },
       { category: "Mobile money", term: "Mobile Money", page: "https://www.jumia.com.gh/sp-mobile-money/", source: "search result",
         quote: "Mobile Money | Multiple Payment Methods on Jumia - Jumia Ghana. Mobile Money offers you multiple ways to pay" },
