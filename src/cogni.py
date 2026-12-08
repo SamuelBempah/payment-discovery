@@ -423,6 +423,9 @@ def run_deep_dive(prompt, minutes, progress=None, should_stop=None, home=None, s
                 last_text = event.get("text", "")
             if event.get("type") == "done":
                 final = event.get("text", "")
+        more = after < int(poll.get("eventCount") or 0)  # each poll returns at most 40 events
+        if more and now() <= deadline:
+            continue
         if poll.get("status") in ("done", "error", "stopped"):
             if poll["status"] == "error" and not final:
                 raise CogniError(poll.get("note") or "The Cogni research run failed.")
