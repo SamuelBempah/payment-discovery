@@ -196,3 +196,13 @@ def test_cogni_find_websites_validates_what_the_agent_returns():
     polls = [{"status": "done", "events": [{"n": 1, "type": "done", "status": "done", "text": final}]}]
     out = cogni.find_websites("African Hospitality Development", home=_fake_home(polls, final), sleep=lambda s: None)
     assert [c["domain"] for c in out] == ["achospitalitydevelopment.com"]
+
+
+def test_gift_cards_and_vouchers_are_not_payment_methods():
+    from src.extract import load_keywords
+    kw = load_keywords()
+    assert not cogni.plausible("Cash and physical", "Gift card instead of cash", "No need to use cash once you have your gift card!", kw)
+    assert not cogni.plausible("Cards", "loyalty card", "earn points with your loyalty card", kw)
+    assert cogni.plausible("Cash and physical", "pay on delivery", "You can pay on delivery", kw)
+    assert cogni.plausible("Mobile money", "MTN MoMo", "pay with MTN Mobile Money", kw)
+    assert not cogni.plausible("Bank transfer", "Wi-Fi", "free wifi for guests", kw)

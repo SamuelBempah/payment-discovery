@@ -360,7 +360,8 @@ function renderResult(result) {
   }
 
   const companyPages = result.sources.filter((s) => s.source === "company website").length;
-  const searchPages = result.sources.length - companyPages;
+  const searchPages = result.sources.filter((s) => s.source !== "company website" && s.source !== "visited by Cogni").length;
+  const basis = [...new Set(result.methods.map((m) => m.category))];
 
   root.append(
     h("div", { class: "res-head" },
@@ -383,11 +384,12 @@ function renderResult(result) {
   }
 
   root.append(h("div", { class: "tiles" },
-    tile("Channel", h("span", { class: "badge " + result.channel, text: result.channel }), true),
+    tile("Channel", h("div", {}, h("span", { class: "badge " + result.channel, text: result.channel }),
+      basis.length ? h("div", { class: "muted", style: "font-size:12px;margin-top:8px;font-weight:400", text: "from " + basis.join(", ") }) : null), true),
     tile("Payment methods", String(result.methods.length)),
     tile("Providers", String((result.providers || []).length)),
     tile("Pages read", String(companyPages)),
-    tile("Search sources", String(searchPages))));
+    tile("Other sources", String(searchPages))));
 
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Payment methods" }),
     h("span", { text: "Open a method to see the evidence" })));
