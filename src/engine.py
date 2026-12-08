@@ -83,8 +83,26 @@ def investigate(company_name, website, progress=None, should_stop=None,
 
     ai_result = {"used": False, "error": "", "note": "", "unverified": [], "added_methods": 0, "added_providers": 0}
     if ai:
-        step("ai", "Asking Cogni AI to review the evidence (a few seconds)", 94)
-        review = ai(company_name, website, pages, list(keywords), company_domain)
+        step("ai", "Cogni is researching this organisation (deep dive)", 92)
+        quiet = [92]
+
+        def ai_progress(message):
+            quiet[0] = min(98, quiet[0] + 1)
+            emit({"stage": "ai", "message": message, "percent": quiet[0]})
+
+        found = sorted({e["term"] for e in evidence} | {r["provider"] for r in provider_rows})
+        summary = ("payment wording found: " + ", ".join(found)) if found else (
+            "nothing readable about payment" + (" (the website blocked access)" if status == "blocked" else ""))
+        review = ai(company_name, website, pages, list(keywords), company_domain,
+                    progress=ai_progress, should_stop=stopped, found_summary=summary)
+        if stopped():
+            raise Stopped()
+        for extra in review.get("extra_pages", []):
+            if extra["url"] not in {p["url"] for p in pages}:
+                pages.append(extra)
+        for url in review.get("visited", []):
+            if url not in {p["url"] for p in pages}:
+                pages.append({"url": url, "html": "", "source": "visited by Cogni"})
         known = {(e["category"], e["term"], e["page"]) for e in evidence}
         for extra in review["evidence"]:
             if (extra["category"], extra["term"], extra["page"]) not in known:
@@ -99,7 +117,8 @@ def investigate(company_name, website, progress=None, should_stop=None,
                 ai_result["added_providers"] += 1
         provider_rows = summarise_providers(provider_evidence, providers, company_domain)
         ai_result.update(used=review["used"], error=review["error"], note=review["note"],
-                         unverified=review["unverified"])
+                         unverified=review["unverified"], mode=review.get("mode", "deep"),
+                         visited=len(review.get("visited", [])))
 
     rows = summarise(evidence, company_domain)
     seen = set()

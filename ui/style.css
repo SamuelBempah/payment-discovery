@@ -461,3 +461,5 @@ body:not(.splashing) .shell { animation: shell-in 0.6s ease both; }
 .ai-tag { font-size: 11px; letter-spacing: 0.12em; color: var(--cyan); border: 1px solid var(--cyan); border-radius: 999px; padding: 2px 8px; margin-left: 8px; }
 .ai-sug { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--line); font-size: 13px; }
 .ai-sug .mono { color: var(--dim); }
+.ai-limit { display: flex; align-items: center; gap: 12px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.ai-limit input { width: 160px; accent-color: var(--signal); }

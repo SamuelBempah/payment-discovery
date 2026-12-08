@@ -274,6 +274,7 @@ window.TS = {
 function sourceChip(label) {
   if (label === "page code (integration)") return h("span", { class: "chip own", text: "PAGE CODE · INTEGRATION" });
   if (label === "page code (link or logo)") return h("span", { class: "chip mid", text: "PAGE CODE · LINK OR LOGO" });
+  if (label === "ai report (unconfirmed)") return h("span", { class: "chip third", text: "AI REPORT · UNCONFIRMED" });
   if (label === "company website") return h("span", { class: "chip own", text: "COMPANY WEBSITE" });
   if (label === "search result (company domain)") return h("span", { class: "chip mid", text: "SEARCH · COMPANY DOMAIN" });
   return h("span", { class: "chip third", text: "SEARCH · THIRD PARTY" });
@@ -418,9 +419,9 @@ function renderResult(result) {
       h("h3", {}, "AI review", h("span", { class: "ai-tag mono", text: "COGNI" })),
       ai.used
         ? h("p", { class: "muted", text: (ai.added_methods + ai.added_providers
-            ? "Cogni found " + ai.added_methods + " more method(s) and " + ai.added_providers + " more provider(s), each backed by a quote from a page. They are marked below."
+            ? "Cogni's " + (ai.mode === "quick" ? "quick review" : "deep dive (" + (ai.visited || 0) + " pages read)") + " found " + ai.added_methods + " more method(s) and " + ai.added_providers + " more provider(s). Each cites a page; those TillScout could re-open and check are confirmed, the rest are marked unconfirmed."
             : "Cogni found nothing extra beyond the normal check.") + (ai.note ? " " + ai.note : "") })
-        : h("p", { class: "muted", text: "The AI review was skipped: " + ai.error }),
+        : h("p", { class: "muted", text: "The Cogni review did not finish: " + ai.error }),
       (ai.unverified || []).length ? h("div", { class: "ai-sug" },
         h("div", { class: "muted", text: "Unverified suggestions (not counted, because the quote could not be found on a page):" }),
         ai.unverified.map((u) => h("div", {}, h("b", { text: u.name }), h("span", { class: "mono", text: u.quote ? "  “" + u.quote + "”" : "" })))) : null));
@@ -530,6 +531,8 @@ async function loadSettings() {
   $("#set-browser").checked = settings.use_browser;
   $("#set-autoupdate").checked = settings.auto_update;
   $("#set-ai").checked = settings.ai_review !== false;
+  $("#set-ai-min").value = settings.ai_minutes || 4;
+  $("#set-ai-min-val").textContent = (settings.ai_minutes || 4) + " min";
   refreshAi();
   $("#set-dir").textContent = info.data_dir;
   if (!$("#upd-status").textContent) setUpdateStatus("Running v" + info.version + ".");
@@ -537,6 +540,7 @@ async function loadSettings() {
 
 function queueSave() {
   $("#set-pages-val").textContent = $("#set-pages").value;
+  $("#set-ai-min-val").textContent = $("#set-ai-min").value + " min";
   clearTimeout(saveTimer);
   showSaveStatus("saving");
   saveTimer = setTimeout(async () => {
@@ -545,6 +549,7 @@ function queueSave() {
       use_browser: $("#set-browser").checked,
       auto_update: $("#set-autoupdate").checked,
       ai_review: $("#set-ai").checked,
+      ai_minutes: Number($("#set-ai-min").value),
     });
     showSaveStatus("saved");
     refreshAi();
@@ -663,6 +668,7 @@ function wire() {
   $("#set-browser").addEventListener("change", queueSave);
   $("#set-autoupdate").addEventListener("change", queueSave);
   $("#set-ai").addEventListener("change", queueSave);
+  $("#set-ai-min").addEventListener("input", queueSave);
   $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
   $("#ai-disconnect").addEventListener("click", async () => { await api().cogni_disconnect(); refreshAi(); });
   refreshAi();

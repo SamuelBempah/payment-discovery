@@ -56,8 +56,73 @@ def test_engine_merges_ai_findings_into_the_result(monkeypatch):
     quote = "Our riders also accept cash on delivery within Accra"
     answer = json.dumps({"methods": [{"category": "Cash and physical", "term": "riders take cash", "quote": quote,
                                       "page": "https://shopfake.com/"}], "providers": [], "channel": "Both", "note": "n"})
-    ai = lambda *a: cogni.review(*a, ask_fn=fake_answer(answer))
+    ai = lambda *a, **k: cogni.review(*a, ask_fn=fake_answer(answer))
     result = engine.investigate("Shop", "https://shopfake.com/", delay=0, ai=ai)
     assert result["ai"]["used"] and result["ai"]["added_methods"] == 1
     assert any(m["term"] == "riders take cash" for m in result["methods"])
     assert engine.investigate("Shop", "https://shopfake.com/", delay=0)["ai"]["used"] is False
+
+
+def _fake_home(events_by_poll, final_json):
+    state = {"i": 0, "stopped": False}
+
+    def home(action, body):
+        if action == "chat_send":
+            return {"runId": "r1"}
+        if action == "run_stop":
+            state["stopped"] = True
+            return {}
+        poll = events_by_poll[min(state["i"], len(events_by_poll) - 1)]
+        state["i"] += 1
+        return poll
+    home.state = state
+    return home
+
+
+def test_deep_dive_follows_the_run_and_rechecks_quotes_itself():
+    final = json.dumps({
+        "methods": [
+            {"category": "Mobile money", "term": "MTN MoMo", "quote": "Pay with MTN Mobile Money on arrival", "page": "https://shopfake.com/booking"},
+            {"category": "Cards", "term": "Visa", "quote": "We take Visa at the front desk please", "page": "https://blocked-site.com/x"},
+            {"category": "Cash and physical", "term": "cash", "quote": "Totally invented sentence here", "page": "https://shopfake.com/booking"},
+        ],
+        "providers": [], "channel": "Both", "note": "found it"})
+    polls = [
+        {"status": "running", "events": [{"n": 1, "type": "tool_start", "name": "web_search", "args": {"query": "shop pay"}}]},
+        {"status": "running", "events": [{"n": 2, "type": "tool_start", "name": "read_page", "args": {"url": "https://shopfake.com/booking"}}]},
+        {"status": "done", "events": [{"n": 3, "type": "done", "status": "done", "text": final}]},
+    ]
+    notes = []
+
+    def fetch(url):
+        if url == "https://shopfake.com/booking":
+            return {"ok": True, "url": url, "html": "<p>Pay with MTN Mobile Money on arrival or by card.</p>", "error": ""}
+        return {"ok": False, "url": url, "html": "", "error": "HTTP status 403"}
+
+    out = cogni.deep_review("Shop", "https://shopfake.com/", [], CATEGORIES + ["Digital wallets"], "shopfake.com",
+                            progress=notes.append, home=_fake_home(polls, final), fetch=fetch, sleep=lambda s: None)
+    assert out["used"] and out["mode"] == "deep"
+    by_term = {e["term"]: e["source"] for e in out["evidence"]}
+    assert by_term == {"MTN MoMo": "company website", "Visa": "ai report"}  # checked vs. page could not be re-read
+    assert [u["name"] for u in out["unverified"]] == ["cash (Cash and physical)"]
+    assert out["visited"] == ["https://shopfake.com/booking"]
+    assert any("searching" in n for n in notes) and any("reading" in n for n in notes)
+
+
+def test_deep_dive_falls_back_to_quick_review_and_stop_stops_the_run():
+    def home(action, body):
+        return {"fallback": True}
+    answer = json.dumps({"methods": [], "providers": [], "channel": "Undetermined", "note": "n"})
+    out = cogni.deep_review("Shop", "u", PAGES, CATEGORIES, "shopfake.com", home=home, ask_fn=fake_answer(answer))
+    assert out["mode"] == "quick" and out["used"]
+
+    polls = [{"status": "running", "events": []}]
+    h = _fake_home(polls, "")
+    out = cogni.deep_review("Shop", "u", [], CATEGORIES, "shopfake.com", home=h, should_stop=lambda: True, sleep=lambda s: None)
+    assert out["error"] == "Stopped." and h.state["stopped"]
+
+
+def test_unconfirmed_ai_reports_score_as_low():
+    from src.score import summarise
+    rows = summarise([{"category": "Cards", "term": "Visa", "page": "https://x.com/a", "source": "ai report", "quote": "q"}], "shop.com")
+    assert rows[0]["confidence"] == "Low" and rows[0]["pages"]["https://x.com/a"] == "ai report (unconfirmed)"

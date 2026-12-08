@@ -3,7 +3,7 @@ import os
 
 from .paths import data_dir
 
-DEFAULTS = {"max_pages": 8, "use_browser": True, "auto_update": True, "ai_review": True}
+DEFAULTS = {"max_pages": 8, "use_browser": True, "auto_update": True, "ai_review": True, "ai_minutes": 4}
 
 
 def _file():
@@ -18,6 +18,10 @@ def _clean(values):
         pass
     cleaned["use_browser"] = bool(values.get("use_browser", DEFAULTS["use_browser"]))
     cleaned["auto_update"] = bool(values.get("auto_update", DEFAULTS["auto_update"]))
+    try:
+        cleaned["ai_minutes"] = max(1, min(10, int(values.get("ai_minutes", DEFAULTS["ai_minutes"]))))
+    except (TypeError, ValueError):
+        pass
     cleaned["ai_review"] = bool(values.get("ai_review", DEFAULTS["ai_review"]))
     return cleaned
 

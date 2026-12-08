@@ -105,7 +105,7 @@
           <li data-stage="pages"><span class="dot"></span>Read payment-related pages</li>
           <li data-stage="search"><span class="dot"></span>Check public sources</li>
           <li data-stage="score"><span class="dot"></span>Score the evidence</li>
-          <li data-stage="ai" id="step-ai" hidden><span class="dot"></span>Quick AI review (Cogni)</li>
+          <li data-stage="ai" id="step-ai" hidden><span class="dot"></span>Cogni deep dive (searches and reads more)</li>
         </ol>
         <div class="bar"><div class="bar-fill" id="bar"></div></div>
         <div class="log mono" id="log" aria-live="polite"></div>
@@ -167,7 +167,9 @@
           <div>
             <h3>AI review with Dwenlite Cogni</h3>
             <p class="muted" id="ai-status">Not connected.</p>
-            <p class="muted">After the normal check, Cogni reads the payment wording that was found and can spot methods and providers the keyword list missed. One quick call. Only public page text and the company name are sent. Anything it reports must quote real words from a page, or it is shown as an unverified suggestion.</p>
+            <p class="muted">After the normal check, Cogni's research agent does a deep dive: it searches the web and reads the organisation's own pages and public pages about it, then reports how it collects payment. It is told to read public pages only. Only the company name and what TillScout already found are sent. TillScout re-opens every page Cogni cites and checks the quote itself; anything it cannot check is marked unconfirmed or shown as an unverified suggestion.</p>
+            <div class="ai-limit"><label for="set-ai-min">Time limit per deep dive</label>
+              <input id="set-ai-min" type="range" min="1" max="10" step="1"><span id="set-ai-min-val" class="mono"></span></div>
             <div class="ai-form" id="ai-form">
               <input id="ai-email" class="input" type="email" placeholder="Cogni email" autocomplete="off" spellcheck="false">
               <input id="ai-pass" class="input" type="password" placeholder="Cogni password" autocomplete="off">

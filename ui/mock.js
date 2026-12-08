@@ -36,7 +36,7 @@
       { category: "Digital wallets", term: "PayPal", page: "https://blog.example.org/ghana-shopping", source: "search result",
         quote: "Some shoppers prefer PayPal for international marketplaces, but local sites rely on mobile money" },
     ],
-    ai: { used: true, error: "", note: "Payment is described as cash or card on delivery.", added_methods: 1, added_providers: 0,
+    ai: { used: true, error: "", note: "Payment is described as cash or card on delivery.", added_methods: 1, added_providers: 0, mode: "deep", visited: 6,
           unverified: [{ kind: "method", name: "Bank transfer (Bank transfer)", quote: "pay by bank transfer to our account" }] },
     providers: [
       { provider: "Paystack", region: "Africa", points: 4, confidence: "High",
@@ -63,7 +63,7 @@
     { id: 2, company: "SBMind Technologies", website: "https://www.sbmindtechnologies.com/", status: "ok", channel: "Undetermined", methods: 0, created: sample.created },
   ];
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  let settings = { max_pages: 8, use_browser: true, auto_update: true };
+  let settings = { max_pages: 8, use_browser: true, auto_update: true, ai_review: true, ai_minutes: 4 };
 
   const api = {
     app_info: async () => ({ version: "1.1.0 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),

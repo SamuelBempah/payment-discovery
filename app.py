@@ -83,7 +83,8 @@ class Api:
                 should_stop=self._stop.is_set,
                 max_pages=settings["max_pages"],
                 use_browser=settings["use_browser"],
-                ai=cogni.review if settings.get("ai_review") and cogni.status()["connected"] else None,
+                ai=(lambda *a, **k: cogni.deep_review(*a, minutes=settings["ai_minutes"], **k))
+                if settings.get("ai_review") and cogni.status()["connected"] else None,
             )
             result["id"] = storage.save_run(result)
             self._push("onDone", result)
