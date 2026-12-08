@@ -462,6 +462,26 @@ def run_deep_dive(prompt, minutes, progress=None, should_stop=None, home=None, s
     return final or last_text, visited
 
 
+def _reformat(text, visited, categories, ask_fn=None):
+    """The research run ended with prose (or ran out of time). Ask Cogni once to turn its notes into the JSON form."""
+    if not (text or "").strip():
+        raise CogniError("Cogni ran out of time before writing its findings. Try again, or raise the minutes in Settings.")
+    ask_fn = ask_fn or ask
+    prompt = (
+        "Turn these research notes into JSON only, with no other words:\n"
+        '{"methods":[{"category":"...","term":"...","quote":"...","page":"..."}],'
+        '"providers":[{"provider":"...","quote":"...","page":"..."}],'
+        '"channel":"Online|Physical|Both|Undetermined","note":"one short sentence"}\n'
+        f"category must be one of: {', '.join(categories)}. Gift cards, vouchers and loyalty are not payment methods. "
+        "Only include what the notes actually say, with the exact quote and page address from the notes. "
+        "If the notes found nothing, return empty lists.\n\nNOTES:\n" + text[:6000]
+    )
+    try:
+        return parse_answer(ask_fn(prompt))
+    except CogniError:
+        raise CogniError("Cogni's notes could not be read as findings; its words are shown below.")
+
+
 def deep_review(company, website, pages, categories, company_domain, progress=None, should_stop=None,
                 found_summary="nothing yet", minutes=4, home=None, fetch=None, sleep=time.sleep, now=time.time,
                 ask_fn=None):
@@ -473,9 +493,12 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
         emit("Cogni is starting a deep dive")
         text, visited = run_deep_dive(build_deep_prompt(company, website, found_summary), minutes,
                                       progress=emit, should_stop=should_stop, home=home, sleep=sleep, now=now)
-        answer = parse_answer(text)
         outcome["visited"] = visited
-        outcome["answer"] = text[:1500]
+        outcome["answer"] = (text or "")[:1500]
+        try:
+            answer = parse_answer(text)
+        except CogniError:
+            answer = _reformat(text, visited, categories, ask_fn)
     except CogniError as error:
         if str(error) == "fallback":  # the cloud queue is unavailable: use the quick one-call review instead
             quick = review(company, website, pages, categories, company_domain, ask_fn=ask_fn)
