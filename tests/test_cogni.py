@@ -5,7 +5,7 @@ from src import cogni, engine
 PAGE = ("<p>At checkout you can pay by MTN MoMo or Hubtel. Our riders also accept cash on delivery "
         "within Accra.</p>")
 PAGES = [{"url": "https://shopfake.com/pay", "html": PAGE, "source": "company website"}]
-CATEGORIES = ["Cards", "Mobile money", "Cash and physical"]
+CATEGORIES = ["Cards", "Mobile money", "Physical cash"]
 
 
 def fake_answer(text):
@@ -54,7 +54,7 @@ def test_engine_merges_ai_findings_into_the_result(monkeypatch):
         else {"ok": False, "url": url, "html": "", "error": "HTTP status 404"}))
     monkeypatch.setattr(engine, "search_payment_snippets", lambda name, domain="": [])
     quote = "Our riders also accept cash on delivery within Accra"
-    answer = json.dumps({"methods": [{"category": "Cash and physical", "term": "riders take cash", "quote": quote,
+    answer = json.dumps({"methods": [{"category": "Physical cash", "term": "riders take cash", "quote": quote,
                                       "page": "https://shopfake.com/"}], "providers": [], "channel": "Both", "note": "n"})
     ai = lambda *a, **k: cogni.review(*a, ask_fn=fake_answer(answer))
     result = engine.investigate("Shop", "https://shopfake.com/", delay=0, ai=ai)
@@ -84,7 +84,7 @@ def test_deep_dive_follows_the_run_and_rechecks_quotes_itself():
         "methods": [
             {"category": "Mobile money", "term": "MTN MoMo", "quote": "Pay with MTN Mobile Money on arrival", "page": "https://shopfake.com/booking"},
             {"category": "Cards", "term": "Visa", "quote": "We take Visa at the front desk please", "page": "https://blocked-site.com/x"},
-            {"category": "Cash and physical", "term": "cash", "quote": "Totally invented sentence here", "page": "https://shopfake.com/booking"},
+            {"category": "Physical cash", "term": "cash", "quote": "Totally invented sentence here", "page": "https://shopfake.com/booking"},
         ],
         "providers": [], "channel": "Both", "note": "found it"})
     polls = [
@@ -104,7 +104,7 @@ def test_deep_dive_follows_the_run_and_rechecks_quotes_itself():
     assert out["used"] and out["mode"] == "deep"
     by_term = {e["term"]: e["source"] for e in out["evidence"]}
     assert by_term == {"MTN MoMo": "company website", "Visa": "ai report"}  # checked vs. page could not be re-read
-    assert [u["name"] for u in out["unverified"]] == ["cash (Cash and physical)"]
+    assert [u["name"] for u in out["unverified"]] == ["cash (Physical cash)"]
     assert out["visited"] == ["https://shopfake.com/booking"]
     assert any("searching" in n for n in notes) and any("reading" in n for n in notes)
 
@@ -138,7 +138,7 @@ def test_paraphrased_quotes_are_checked_leniently_and_the_pages_own_words_are_us
         {"category": "Mobile money", "term": "MTN MoMo", "quote": "guests may pay using MTN Mobile Money when they arrive at the lodge",
          "page": "https://shopfake.com/booking"},
         {"category": "Cards", "term": "Visa", "quote": "something the page never says about anything", "page": "https://shopfake.com/booking"},
-        {"category": "Cash and physical", "term": "cash", "quote": "", "page": "https://blocked.example.com/p"}],
+        {"category": "Physical cash", "term": "cash", "quote": "", "page": "https://blocked.example.com/p"}],
         "providers": [], "channel": "Both", "note": ""})
     polls = [{"status": "done", "events": [{"n": 1, "type": "done", "status": "done", "text": "Result:\n" + final}]}]
 
@@ -147,7 +147,7 @@ def test_paraphrased_quotes_are_checked_leniently_and_the_pages_own_words_are_us
             return {"ok": True, "url": url, "html": "<p>Guests can pay using MTN Mobile Money when they arrive at the lodge, or with cash.</p>", "error": ""}
         return {"ok": False, "url": url, "html": "", "error": "HTTP status 403"}
 
-    out = cogni.deep_review("Shop", "https://shopfake.com/", [], ["Mobile money", "Cards", "Cash and physical"], "shopfake.com",
+    out = cogni.deep_review("Shop", "https://shopfake.com/", [], ["Mobile money", "Cards", "Physical cash"], "shopfake.com",
                             home=_fake_home(polls, final), fetch=fetch, sleep=lambda s: None)
     by_term = {e["term"]: e["source"] for e in out["evidence"]}
     assert by_term == {"MTN MoMo": "company website", "cash": "ai report"}
@@ -201,8 +201,8 @@ def test_cogni_find_websites_validates_what_the_agent_returns():
 def test_gift_cards_and_vouchers_are_not_payment_methods():
     from src.extract import load_keywords
     kw = load_keywords()
-    assert not cogni.plausible("Cash and physical", "Gift card instead of cash", "No need to use cash once you have your gift card!", kw)
+    assert not cogni.plausible("Physical cash", "Gift card instead of cash", "No need to use cash once you have your gift card!", kw)
     assert not cogni.plausible("Cards", "loyalty card", "earn points with your loyalty card", kw)
-    assert cogni.plausible("Cash and physical", "pay on delivery", "You can pay on delivery", kw)
+    assert cogni.plausible("Physical cash", "pay on delivery", "You can pay on delivery", kw)
     assert cogni.plausible("Mobile money", "MTN MoMo", "pay with MTN Mobile Money", kw)
     assert not cogni.plausible("Bank transfer", "Wi-Fi", "free wifi for guests", kw)

@@ -53,7 +53,7 @@ def test_scoring_weights_own_domain_above_third_party():
 
 def test_channel_classification():
     cards = [{"category": "Cards"}]
-    cash = [{"category": "Cash and physical"}]
+    cash = [{"category": "Physical cash"}]
     assert classify_channel(cards) == "Online"
     assert classify_channel(cash) == "Physical"
     assert classify_channel(cards + cash) == "Both"
