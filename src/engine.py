@@ -8,7 +8,7 @@ from .discover import find_links, rank_links
 from .extract import find_payment_terms, load_keywords
 from .fetcher import get_page
 from .providers import find_provider_signals, load_providers, summarise_providers
-from .find_website import rank_candidates, search_payment_snippets, search_websites, tidy_name
+from .find_website import confident_match, rank_candidates, search_payment_snippets, search_websites, tidy_name
 from .score import classify_channel, summarise
 
 
@@ -22,6 +22,28 @@ def domain_of(url):
 
 def find_candidates(company_name, limit=5):
     return rank_candidates(company_name, search_websites(company_name))[:limit]
+
+
+def pick_site(company_name, finder=None):
+    """Find the official website without asking. Returns {"auto": candidate or None, "candidates": [...], "how": ...}.
+    A search result is picked automatically only when it clearly is this company; otherwise Cogni (if connected)
+    researches it; if that finds nothing the officer gets the short list to confirm."""
+    name = tidy_name(company_name)
+    try:
+        local = find_candidates(company_name)
+    except Exception:
+        local = []
+    for candidate in local:
+        if confident_match(name, candidate):
+            return {"auto": candidate, "candidates": local, "how": "search"}
+    if finder:
+        try:
+            found = finder(name)
+        except Exception:
+            found = []
+        if found:
+            return {"auto": found[0], "candidates": found + [c for c in local if c["domain"] not in {f["domain"] for f in found}], "how": "cogni"}
+    return {"auto": None, "candidates": local, "how": ""}
 
 
 def investigate(company_name, website, progress=None, should_stop=None,

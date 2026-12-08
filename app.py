@@ -62,6 +62,17 @@ class Api:
         except Exception:
             return []
 
+    def find_site(self, name):
+        """Pick the official website automatically; the page only shows a list when it cannot be sure."""
+        name = (name or "").strip()
+        if not name:
+            return {"auto": None, "candidates": [], "how": ""}
+        settings = load_settings()
+        finder = None
+        if settings.get("ai_review") and cogni.status()["connected"]:
+            finder = lambda n: cogni.find_websites(n, progress=lambda m: self._push("onFind", {"message": m}))  # noqa: E731
+        return engine.pick_site(name, finder=finder)
+
     def start(self, name, url):
         name = (name or "").strip()
         url = (url or "").strip()

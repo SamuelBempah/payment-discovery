@@ -89,6 +89,10 @@
       return { ok: true };
     },
     update_settings: async (values) => { await wait(500); settings = values; return settings; },
+    find_site: async (name) => {
+      await wait(1200);
+      return { auto: { title: name, url: "https://www.jumia.com.gh/", domain: "jumia.com.gh" }, candidates: [], how: "search" };
+    },
     search_candidates: async (name) => {
       await wait(1400);
       return [

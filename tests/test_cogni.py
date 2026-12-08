@@ -160,3 +160,39 @@ def test_all_caps_names_are_tidied_for_searching():
     assert tidy_name("AFRICAN HOSPITALITY DEVELOPMENT") == "African Hospitality Development"
     assert tidy_name("GRA Ghana Revenue") == "GRA Ghana Revenue"
     assert tidy_name("KFC") == "KFC"
+
+
+def _cand(title, domain):
+    return {"title": title, "url": f"https://www.{domain}/", "domain": domain}
+
+
+def test_confident_match_needs_the_whole_name_not_one_word():
+    from src.find_website import confident_match
+    assert confident_match("Republic Bar", _cand("Republic Bar Accra", "republicbargh.com"))
+    assert confident_match("Republic Bar", _cand("Home", "republicbargh.com"))
+    assert confident_match("AFRICAN HOSPITALITY DEVELOPMENT", _cand("African Hospitality Development", "achospitalitydevelopment.com"))
+    assert not confident_match("Republic Bar", _cand("Republic: invest in startups", "republic.com"))
+
+
+def test_pick_site_auto_picks_only_when_sure_then_asks_cogni_then_asks_the_officer(monkeypatch):
+    monkeypatch.setattr(engine, "find_candidates", lambda name, limit=5: [_cand("Republic Bar Accra", "republicbargh.com"), _cand("Republic", "republic.com")])
+    out = engine.pick_site("Republic Bar")
+    assert out["how"] == "search" and out["auto"]["domain"] == "republicbargh.com"
+
+    monkeypatch.setattr(engine, "find_candidates", lambda name, limit=5: [_cand("Republic", "republic.com")])
+    out = engine.pick_site("Republic Bar", finder=lambda n: [_cand("Republic Bar", "republicbargh.com")])
+    assert out["how"] == "cogni" and out["auto"]["domain"] == "republicbargh.com"
+    assert [c["domain"] for c in out["candidates"]] == ["republicbargh.com", "republic.com"]
+
+    out = engine.pick_site("Republic Bar", finder=lambda n: (_ for _ in ()).throw(RuntimeError("down")))
+    assert out["auto"] is None and out["candidates"][0]["domain"] == "republic.com"
+
+
+def test_cogni_find_websites_validates_what_the_agent_returns():
+    final = json.dumps({"websites": [{"url": "https://www.facebook.com/x", "title": "fb"},
+                                     {"url": "javascript:alert(1)", "title": "bad"},
+                                     {"url": "https://achospitalitydevelopment.com/", "title": "AHD"},
+                                     {"url": "https://achospitalitydevelopment.com/about", "title": "dup"}]})
+    polls = [{"status": "done", "events": [{"n": 1, "type": "done", "status": "done", "text": final}]}]
+    out = cogni.find_websites("African Hospitality Development", home=_fake_home(polls, final), sleep=lambda s: None)
+    assert [c["domain"] for c in out] == ["achospitalitydevelopment.com"]

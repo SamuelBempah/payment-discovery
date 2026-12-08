@@ -131,11 +131,17 @@ async function onFind(event) {
   state.searching = true;
   setBusy(submit, true, "Searching…");
   setStage("searching");
-  let found = [];
-  try { found = await api().search_candidates(name); } catch (error) { found = []; }
+  $("#search-note").textContent = "Searching the web for the most likely match.";
+  let found = { auto: null, candidates: [], how: "" };
+  try { found = await api().find_site(name); } catch (error) { /* fall through to the manual list */ }
   state.searching = false;
   setBusy(submit, false);
-  state.candidates = found || [];
+  if (found.auto) {
+    await startRun(name, found.auto.url);
+    log("Chose " + found.auto.url + (found.how === "cogni" ? " (found by Cogni)" : " (best match)") + ". Wrong site? Press Stop and start again with the address.");
+    return;
+  }
+  state.candidates = found.candidates || [];
   renderCandidates();
   setStage("candidates");
 }
@@ -244,6 +250,7 @@ function flushProgress() {
 }
 
 window.TS = {
+  onFind(event) { if (state.searching) $("#search-note").textContent = event.message; },
   onProgress(event) {
     latestProgress = event;
     queuedLogs.push(event.message);

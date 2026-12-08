@@ -113,3 +113,13 @@ def search_payment_snippets(company_name, company_domain="", max_results=10):
             })
 
     return snippets
+
+
+def confident_match(company_name, candidate):
+    """True when a search result is clearly this company: its title names the whole company, or every
+    meaningful word of the name is in its web address (so a wrong site is never picked silently)."""
+    if mentions_company(company_name, candidate.get("title", "")):
+        return True
+    words = [w for w in _words(company_name) if w not in COMPANY_SUFFIXES and len(w) > 2]
+    domain = re.sub(r"[^a-z0-9]", "", candidate.get("domain", "").split(".")[0].lower())
+    return bool(words) and all(w in domain for w in words)
