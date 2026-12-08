@@ -126,3 +126,37 @@ def test_unconfirmed_ai_reports_score_as_low():
     from src.score import summarise
     rows = summarise([{"category": "Cards", "term": "Visa", "page": "https://x.com/a", "source": "ai report", "quote": "q"}], "shop.com")
     assert rows[0]["confidence"] == "Low" and rows[0]["pages"]["https://x.com/a"] == "ai report (unconfirmed)"
+
+
+def test_parse_answer_survives_prose_braces_and_fences():
+    text = 'Here you go {not json}: ```json\n{"methods":[{"category":"Cards","term":"Visa","quote":"q","page":"p"}],"providers":[]}\n``` hope {that helps}'
+    assert cogni.parse_answer(text)["methods"][0]["term"] == "Visa"
+
+
+def test_paraphrased_quotes_are_checked_leniently_and_the_pages_own_words_are_used():
+    final = json.dumps({"methods": [
+        {"category": "Mobile money", "term": "MTN MoMo", "quote": "guests may pay using MTN Mobile Money when they arrive at the lodge",
+         "page": "https://shopfake.com/booking"},
+        {"category": "Cards", "term": "Visa", "quote": "something the page never says about anything", "page": "https://shopfake.com/booking"},
+        {"category": "Cash and physical", "term": "cash", "quote": "", "page": "https://blocked.example.com/p"}],
+        "providers": [], "channel": "Both", "note": ""})
+    polls = [{"status": "done", "events": [{"n": 1, "type": "done", "status": "done", "text": "Result:\n" + final}]}]
+
+    def fetch(url):
+        if "shopfake" in url:
+            return {"ok": True, "url": url, "html": "<p>Guests can pay using MTN Mobile Money when they arrive at the lodge, or with cash.</p>", "error": ""}
+        return {"ok": False, "url": url, "html": "", "error": "HTTP status 403"}
+
+    out = cogni.deep_review("Shop", "https://shopfake.com/", [], ["Mobile money", "Cards", "Cash and physical"], "shopfake.com",
+                            home=_fake_home(polls, final), fetch=fetch, sleep=lambda s: None)
+    by_term = {e["term"]: e["source"] for e in out["evidence"]}
+    assert by_term == {"MTN MoMo": "company website", "cash": "ai report"}
+    assert [u["name"] for u in out["unverified"]] == ["Visa (Cards)"]
+    assert out["reported"] == 3 and out["answer"]
+
+
+def test_all_caps_names_are_tidied_for_searching():
+    from src.find_website import tidy_name
+    assert tidy_name("AFRICAN HOSPITALITY DEVELOPMENT") == "African Hospitality Development"
+    assert tidy_name("GRA Ghana Revenue") == "GRA Ghana Revenue"
+    assert tidy_name("KFC") == "KFC"

@@ -243,14 +243,21 @@ def build_prompt(company, website, pages, categories):
 
 
 def parse_answer(text):
-    start, end = text.find("{"), text.rfind("}")
-    if start < 0 or end <= start:
+    """Find the JSON answer even when the model wraps it in prose or code fences."""
+    decoder = json.JSONDecoder()
+    best = None
+    for start in [m.start() for m in re.finditer(r"\{", text)]:
+        try:
+            data, _ = decoder.raw_decode(text[start:])
+        except ValueError:
+            continue
+        if isinstance(data, dict) and ("methods" in data or "providers" in data):
+            best = data
+            if data.get("methods") or data.get("providers"):
+                break
+    if best is None:
         raise CogniError("Cogni did not answer in the expected form.")
-    try:
-        data = json.loads(text[start:end + 1])
-    except ValueError as error:
-        raise CogniError("Cogni did not answer in the expected form.") from error
-    return data if isinstance(data, dict) else {}
+    return best
 
 
 def _norm(text):
@@ -437,6 +444,7 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
                                       progress=emit, should_stop=should_stop, home=home, sleep=sleep, now=now)
         answer = parse_answer(text)
         outcome["visited"] = visited
+        outcome["answer"] = text[:1500]
     except CogniError as error:
         if str(error) == "fallback":  # the cloud queue is unavailable: use the quick one-call review instead
             quick = review(company, website, pages, categories, company_domain, ask_fn=ask_fn)
@@ -455,27 +463,54 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
     texts = {p["url"]: _norm(page_text(p["html"])) for p in pages}
     rechecks = [0]
 
-    def judge(item):
-        """verified (quote found on a page TillScout read itself), unconfirmed (page could not be re-read), or None."""
+    def fuzzy_found(quote, body):
+        """Most of the quote's words appear close together on the page (the model paraphrased slightly)."""
+        want = {w for w in quote.split() if len(w) > 3}
+        if len(want) < 3:
+            return False
+        words = body.split()
+        span = len(quote.split()) * 2 + 10
+        for start in range(0, max(1, len(words)), 8):
+            window = set(words[start:start + span])
+            if len(want & window) >= 0.7 * len(want):
+                return True
+        return False
+
+    def term_context(term, html):
+        text = page_text(html)
+        match = re.search(r"(?<!\w)" + re.escape(term) + r"(?!\w)", text, flags=re.IGNORECASE)
+        if not match:
+            return ""
+        return text[max(match.start() - 80, 0):min(match.end() + 80, len(text))]
+
+    page_html = {p["url"]: p["html"] for p in pages}
+
+    def judge(item, term):
+        """Returns (tier, quote). verified = found on a page TillScout read itself; unconfirmed = the page could not
+        be re-read here (blocked, or too many checks) so it is Cogni's word only; None = contradicted or no source."""
         quote, page = str(item.get("quote", "")), str(item.get("page", ""))
-        if len(_norm(quote)) < 12 or not page.startswith(("http://", "https://")):
-            return None
+        if not page.startswith(("http://", "https://")):
+            return None, quote
         if page not in texts and rechecks[0] < MAX_RECHECKS:
             rechecks[0] += 1
             got = fetch(page)
             if got.get("ok"):
                 texts[page] = _norm(page_text(got["html"]))
+                page_html[page] = got["html"]
                 own = _domain(page) == company_domain
                 outcome["extra_pages"].append({"url": got["url"], "html": got["html"],
                                                "source": "company website" if own else "search result"})
             else:
                 texts[page] = None
         body = texts.get(page)
-        if body is None and page not in texts:
-            return "unconfirmed"
-        if body is None:
-            return "unconfirmed"
-        return "verified" if _norm(quote) in body else None
+        if body is None:  # could not be re-read by TillScout
+            return "unconfirmed", quote
+        if len(_norm(quote)) >= 12 and (_norm(quote) in body or fuzzy_found(_norm(quote), body)):
+            return "verified", quote
+        context = term_context(term, page_html.get(page, "")) if term else ""
+        if context:  # the page does name it; use the page's own words as the evidence
+            return "verified", context
+        return None, quote
 
     def source_for(page, tier):
         if tier == "unconfirmed":
@@ -488,10 +523,10 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
         category, term = str(item.get("category", "")), str(item.get("term", "")).strip()[:60]
         if category not in categories or not term:
             continue
-        tier = judge(item)
+        tier, said = judge(item, term)
         if tier:
             outcome["evidence"].append({"category": category, "term": term, "page": item["page"],
-                                        "quote": str(item["quote"])[:200], "source": source_for(item["page"], tier), "ai": True})
+                                        "quote": said[:200] or "(reported by Cogni, no quote)", "source": source_for(item["page"], tier), "ai": True})
         else:
             outcome["unverified"].append({"kind": "method", "name": f"{term} ({category})", "quote": str(item.get("quote", ""))[:200]})
     for item in answer.get("providers", [])[:20]:
@@ -500,14 +535,15 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
         name = str(item.get("provider", "")).strip()[:60]
         if not name:
             continue
-        tier = judge(item)
+        tier, said = judge(item, name)
         if tier:
             outcome["provider_signals"].append({"provider": name, "how": "page text", "page": item["page"],
-                                                "source": source_for(item["page"], tier), "detail": str(item["quote"])[:200],
+                                                "source": source_for(item["page"], tier), "detail": said[:200] or "(reported by Cogni, no quote)",
                                                 "label": None, "term": name, "ai": True})
         else:
             outcome["unverified"].append({"kind": "provider", "name": name, "quote": str(item.get("quote", ""))[:200]})
     outcome["note"] = str(answer.get("note", ""))[:300]
+    outcome["reported"] = len(answer.get("methods", [])) + len(answer.get("providers", []))
     outcome["used"] = True
     return outcome
 

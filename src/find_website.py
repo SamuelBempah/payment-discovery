@@ -26,7 +26,16 @@ def run_search(query, max_results):
     return []
 
 
+def tidy_name(name):
+    """ALL CAPS names search badly and read as shouting; use Title Case for searching (short acronyms stay)."""
+    name = " ".join((name or "").split())
+    if name.isupper() and len(name) > 4:
+        return " ".join(w if len(w) <= 3 else w.title() for w in name.split(" "))
+    return name
+
+
 def search_websites(company_name, max_results=10):
+    company_name = tidy_name(company_name)
     results = run_search(f"{company_name} official website", max_results)
     if not results:
         results = run_search(company_name, max_results)
@@ -81,6 +90,7 @@ def search_payment_snippets(company_name, company_domain="", max_results=10):
 
     Results from the company's own domain are always relevant. Anything else is kept only if it
     names the whole company, so a search for "Republic Bar" never pulls in republic.com."""
+    company_name = tidy_name(company_name)
     queries = [f'"{company_name}" payment methods accepted']
     if company_domain:
         queries.insert(0, f"site:{company_domain} payment methods accepted")

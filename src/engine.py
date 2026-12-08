@@ -8,7 +8,7 @@ from .discover import find_links, rank_links
 from .extract import find_payment_terms, load_keywords
 from .fetcher import get_page
 from .providers import find_provider_signals, load_providers, summarise_providers
-from .find_website import rank_candidates, search_payment_snippets, search_websites
+from .find_website import rank_candidates, search_payment_snippets, search_websites, tidy_name
 from .score import classify_channel, summarise
 
 
@@ -28,6 +28,8 @@ def investigate(company_name, website, progress=None, should_stop=None,
                 max_pages=8, use_browser=True, delay=1.0, ai=None):
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
+    shown_name = company_name
+    company_name = tidy_name(company_name)
 
     def step(stage, message, percent):
         if stopped():
@@ -118,6 +120,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
         provider_rows = summarise_providers(provider_evidence, providers, company_domain)
         ai_result.update(used=review["used"], error=review["error"], note=review["note"],
                          unverified=review["unverified"], mode=review.get("mode", "deep"),
+                         answer=review.get("answer", ""), reported=review.get("reported", 0),
                          visited=len(review.get("visited", [])))
 
     rows = summarise(evidence, company_domain)
@@ -130,7 +133,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
 
     emit({"stage": "score", "message": "Done", "percent": 100})
     return {
-        "company": company_name,
+        "company": shown_name,
         "website": website,
         "domain": company_domain,
         "status": status,

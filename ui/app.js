@@ -422,6 +422,8 @@ function renderResult(result) {
             ? "Cogni's " + (ai.mode === "quick" ? "quick review" : "deep dive (" + (ai.visited || 0) + " pages read)") + " found " + ai.added_methods + " more method(s) and " + ai.added_providers + " more provider(s). Each cites a page; those TillScout could re-open and check are confirmed, the rest are marked unconfirmed."
             : "Cogni found nothing extra beyond the normal check.") + (ai.note ? " " + ai.note : "") })
         : h("p", { class: "muted", text: "The Cogni review did not finish: " + ai.error }),
+      ai.answer ? h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni reported (" + (ai.reported || 0) + " findings)" }),
+        h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: ai.answer })) : null,
       (ai.unverified || []).length ? h("div", { class: "ai-sug" },
         h("div", { class: "muted", text: "Unverified suggestions (not counted, because the quote could not be found on a page):" }),
         ai.unverified.map((u) => h("div", {}, h("b", { text: u.name }), h("span", { class: "mono", text: u.quote ? "  “" + u.quote + "”" : "" })))) : null));
