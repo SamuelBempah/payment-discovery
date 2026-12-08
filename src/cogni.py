@@ -321,8 +321,8 @@ def review(company, website, pages, categories, company_domain, ask_fn=None):
 
 
 # ================================================================= deep dive (Cogni's own research agent)
-DEEP_STEPS = 30
-MAX_RECHECKS = 8
+DEEP_STEPS = 60
+MAX_RECHECKS = 20
 
 
 def _home(action, body, timeout=20):

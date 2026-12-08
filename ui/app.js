@@ -131,16 +131,11 @@ async function onFind(event) {
   state.searching = true;
   setBusy(submit, true, "Searching…");
   setStage("searching");
-  $("#search-note").textContent = "Searching the web for the most likely match.";
+  $("#search-note").textContent = "Searching the web for the likely websites. You choose the right one.";
   let found = { auto: null, candidates: [], how: "" };
   try { found = await api().find_site(name); } catch (error) { /* fall through to the manual list */ }
   state.searching = false;
   setBusy(submit, false);
-  if (found.auto) {
-    await startRun(name, found.auto.url);
-    log("Chose " + found.auto.url + (found.how === "cogni" ? " (found by Cogni)" : " (best match)") + ". Wrong site? Press Stop and start again with the address.");
-    return;
-  }
   state.candidates = found.candidates || [];
   renderCandidates();
   setStage("candidates");
@@ -540,8 +535,8 @@ async function loadSettings() {
   $("#set-browser").checked = settings.use_browser;
   $("#set-autoupdate").checked = settings.auto_update;
   $("#set-ai").checked = settings.ai_review !== false;
-  $("#set-ai-min").value = settings.ai_minutes || 4;
-  $("#set-ai-min-val").textContent = (settings.ai_minutes || 4) + " min";
+  $("#set-ai-min").value = settings.ai_minutes || 8;
+  $("#set-ai-min-val").textContent = (settings.ai_minutes || 8) + " min";
   refreshAi();
   $("#set-dir").textContent = info.data_dir;
   if (!$("#upd-status").textContent) setUpdateStatus("Running v" + info.version + ".");

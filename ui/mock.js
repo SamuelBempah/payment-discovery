@@ -63,7 +63,7 @@
     { id: 2, company: "SBMind Technologies", website: "https://www.sbmindtechnologies.com/", status: "ok", channel: "Undetermined", methods: 0, created: sample.created },
   ];
   const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-  let settings = { max_pages: 8, use_browser: true, auto_update: true, ai_review: true, ai_minutes: 4 };
+  let settings = { max_pages: 20, use_browser: true, auto_update: true, ai_review: true, ai_minutes: 8 };
 
   const api = {
     app_info: async () => ({ version: "1.1.0 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),

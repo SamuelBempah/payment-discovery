@@ -47,7 +47,7 @@ def pick_site(company_name, finder=None):
 
 
 def investigate(company_name, website, progress=None, should_stop=None,
-                max_pages=8, use_browser=True, delay=1.0, ai=None):
+                max_pages=20, use_browser=True, delay=1.0, ai=None):
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
     shown_name = company_name
@@ -76,6 +76,25 @@ def investigate(company_name, website, progress=None, should_stop=None,
         for index, item in enumerate(best, start=1):
             label = item["text"] or item["url"]
             step("pages", f"Reading: {label}", 20 + int(45 * index / max(len(best), 1)))
+            time.sleep(delay)
+            extra = get_page(item["url"], use_browser=use_browser)
+            if extra["ok"]:
+                pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
+            else:
+                skipped.append({"url": item["url"], "error": extra["error"]})
+
+        # go one level deeper: payment pages are often linked from the pages just read (FAQ -> delivery -> checkout)
+        seen = {p["url"] for p in pages} | {s["url"] for s in skipped} | set(links)
+        deeper = {}
+        for page in pages[1:]:
+            for url, text in find_links(page["html"], page["url"]).items():
+                if url not in seen and url not in deeper:
+                    deeper[url] = text
+        second = rank_links(deeper, max_pages=max(max_pages // 2, 3))
+        for index, item in enumerate(second, start=1):
+            if len(pages) >= max_pages * 2:
+                break
+            step("pages", f"Reading deeper: {item['text'] or item['url']}", 65 + int(4 * index / max(len(second), 1)))
             time.sleep(delay)
             extra = get_page(item["url"], use_browser=use_browser)
             if extra["ok"]:
