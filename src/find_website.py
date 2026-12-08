@@ -1,3 +1,4 @@
+import re
 import time
 import html as html_lib
 from ddgs import DDGS
@@ -57,19 +58,48 @@ def rank_candidates(company_name, candidates):
     return sorted(candidates, key=score, reverse=True)
 
 
-def search_payment_snippets(company_name, max_results=10):
-    results = run_search(f"{company_name} payment methods accepted", max_results)
-    snippets = []
+COMPANY_SUFFIXES = {"ltd", "limited", "llc", "inc", "plc", "co", "company", "corp", "corporation", "gh", "the"}
 
-    for result in results:
-        url = result.get("href", "")
-        if "aclick" in url:
-            continue
-        text = f"{result.get('title', '')}. {result.get('body', '')}"
-        snippets.append({
-            "url": url,
-            "html": "<p>" + html_lib.escape(text) + "</p>",
-            "source": "search result",
-        })
+
+def _words(text):
+    return re.findall(r"[a-z0-9]+", text.lower())
+
+
+def mentions_company(company_name, text):
+    """True only when the text names this company, not merely shares one word of its name."""
+    words = [w for w in _words(company_name) if w not in COMPANY_SUFFIXES] or _words(company_name)
+    if not words:
+        return False
+    haystack = " " + " ".join(_words(text)) + " "
+    if " " + " ".join(words) + " " in haystack:  # the whole name, in order
+        return True
+    return len(words) > 1 and "".join(words) in haystack.replace(" ", "")  # e.g. republicbar
+
+
+def search_payment_snippets(company_name, company_domain="", max_results=10):
+    """Public search results about this company's payments.
+
+    Results from the company's own domain are always relevant. Anything else is kept only if it
+    names the whole company, so a search for "Republic Bar" never pulls in republic.com."""
+    queries = [f'"{company_name}" payment methods accepted']
+    if company_domain:
+        queries.insert(0, f"site:{company_domain} payment methods accepted")
+    snippets, seen = [], set()
+
+    for query in queries:
+        for result in run_search(query, max_results):
+            url = result.get("href", "")
+            if not url or "aclick" in url or url in seen:
+                continue
+            text = f"{result.get('title', '')}. {result.get('body', '')}"
+            own = bool(company_domain) and tldextract.extract(url).top_domain_under_public_suffix.lower() == company_domain
+            if not own and not mentions_company(company_name, text + " " + url):
+                continue
+            seen.add(url)
+            snippets.append({
+                "url": url,
+                "html": "<p>" + html_lib.escape(text) + "</p>",
+                "source": "search result",
+            })
 
     return snippets

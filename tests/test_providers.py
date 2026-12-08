@@ -38,7 +38,7 @@ def test_investigation_reports_providers_and_exports_them(monkeypatch, tmp_path)
     monkeypatch.setattr(engine, "get_page", lambda url, use_browser=True: (
         {"ok": True, "url": url, "html": pages[url], "error": ""} if url in pages
         else {"ok": False, "url": url, "html": "", "error": "HTTP status 404"}))
-    monkeypatch.setattr(engine, "search_payment_snippets", lambda name: [])
+    monkeypatch.setattr(engine, "search_payment_snippets", lambda name, domain="": [])
     result = engine.investigate("Shop", "https://shopfake.com/", delay=0)
     assert result["providers"][0]["provider"] == "Paystack"
     export_csv(result, str(tmp_path / "a.csv"))

@@ -63,7 +63,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
         step("pages", "Website could not be read - flagged for a manual check", 65)
 
     step("search", "Searching public sources for payment information", 72)
-    pages.extend(search_payment_snippets(company_name))
+    pages.extend(search_payment_snippets(company_name, company_domain))
 
     step("score", "Matching payment terms and scoring the evidence", 90)
     keywords = load_keywords()

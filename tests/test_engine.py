@@ -75,7 +75,7 @@ def _fake_site(monkeypatch, home_ok=True):
         return {"ok": False, "url": url, "html": "", "error": "HTTP status 404"}
 
     monkeypatch.setattr(engine, "get_page", fake_get_page)
-    monkeypatch.setattr(engine, "search_payment_snippets", lambda name: [{
+    monkeypatch.setattr(engine, "search_payment_snippets", lambda name, domain="": [{
         "url": "https://shopfake.com/help/payments",
         "html": "<p>Shop accepts Mastercard.</p>", "source": "search result"}])
 
@@ -143,3 +143,19 @@ def test_user_keyword_file_overrides_and_bad_file_is_ignored(tmp_path, monkeypat
     assert load_keywords() == {"Cards": ["Zebra Pay"]}
     (tmp_path / "keywords.yaml").write_text("not: [valid", encoding="utf-8")
     assert "Mobile money" in load_keywords()
+
+
+def test_snippets_ignore_results_that_only_share_a_word_with_the_company(monkeypatch):
+    from src import find_website
+
+    results = [
+        {"href": "https://republic.com/about", "title": "Republic invests in startups", "body": "Pay by card."},
+        {"href": "https://republicbargh.com/menu", "title": "Menu", "body": "We accept MoMo."},
+        {"href": "https://blog.example.com/p", "title": "Nightlife", "body": "Republic Bar in Osu takes cash and cards."},
+        {"href": "https://news.example.com/x", "title": "Republic of Ghana budget", "body": "Taxes."},
+    ]
+    monkeypatch.setattr(find_website, "run_search", lambda query, n: results)
+    urls = [s["url"] for s in find_website.search_payment_snippets("Republic Bar", "republicbargh.com")]
+    assert urls == ["https://republicbargh.com/menu", "https://blog.example.com/p"]
+    assert find_website.mentions_company("Republic Bar Ltd", "visit republicbar online")
+    assert not find_website.mentions_company("Republic Bar", "Republic of Ghana")
