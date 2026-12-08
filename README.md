@@ -65,3 +65,7 @@ The UI animates only `transform` and `opacity`, batches DOM writes with `request
 ## Payment service providers
 
 TillScout also reports which providers (Paystack, Flutterwave, Hubtel, Stripe, PayPal and others) a company uses. It looks two ways: the provider is named in the wording, or the page's own code loads it (a script, frame or form is strong evidence; a plain link or logo is weaker). The list lives in `config/providers.yaml`; put a copy named `providers.yaml` in the app data folder to add your own.
+
+## AI review with Dwenlite Cogni
+
+In Settings, connect your Dwenlite Cogni account (email and password; the password is not saved, only a sign-in token protected for your Windows user). After the normal check, TillScout makes **one** call to Cogni with short payment-related excerpts of the pages it read. Cogni's findings only count when they quote words that really appear on a page TillScout read; anything else is shown as an unverified suggestion. It can be switched off in Settings, and a failure never stops an investigation.

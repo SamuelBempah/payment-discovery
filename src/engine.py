@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 
 import tldextract
 
+from . import cogni
 from .discover import find_links, rank_links
 from .extract import find_payment_terms, load_keywords
 from .fetcher import get_page
@@ -24,7 +25,7 @@ def find_candidates(company_name, limit=5):
 
 
 def investigate(company_name, website, progress=None, should_stop=None,
-                max_pages=8, use_browser=True, delay=1.0):
+                max_pages=8, use_browser=True, delay=1.0, ai=None):
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
 
@@ -80,6 +81,26 @@ def investigate(company_name, website, progress=None, should_stop=None,
             checked["html"], checked["url"], checked["source"], providers))
     provider_rows = summarise_providers(provider_evidence, providers, company_domain)
 
+    ai_result = {"used": False, "error": "", "note": "", "unverified": [], "added_methods": 0, "added_providers": 0}
+    if ai:
+        step("ai", "Asking Cogni AI to review the evidence (a few seconds)", 94)
+        review = ai(company_name, website, pages, list(keywords), company_domain)
+        known = {(e["category"], e["term"], e["page"]) for e in evidence}
+        for extra in review["evidence"]:
+            if (extra["category"], extra["term"], extra["page"]) not in known:
+                known.add((extra["category"], extra["term"], extra["page"]))
+                evidence.append(extra)
+                ai_result["added_methods"] += 1
+        seen_signals = {(e["provider"], e["page"]) for e in provider_evidence}
+        for signal in review["provider_signals"]:
+            if (signal["provider"], signal["page"]) not in seen_signals:
+                seen_signals.add((signal["provider"], signal["page"]))
+                provider_evidence.append(signal)
+                ai_result["added_providers"] += 1
+        provider_rows = summarise_providers(provider_evidence, providers, company_domain)
+        ai_result.update(used=review["used"], error=review["error"], note=review["note"],
+                         unverified=review["unverified"])
+
     rows = summarise(evidence, company_domain)
     seen = set()
     sources = []
@@ -99,6 +120,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "methods": rows,
         "evidence": evidence,
         "providers": provider_rows,
+        "ai": ai_result,
         "provider_evidence": provider_evidence,
         "sources": sources,
         "skipped": skipped,

@@ -17,7 +17,7 @@ if sys.stderr is None:
 from src import engine, export, storage, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
-from src import windowstate
+from src import cogni, windowstate
 from src.settings import load_settings, save_settings
 
 VERSION = "1.1.0"
@@ -83,6 +83,7 @@ class Api:
                 should_stop=self._stop.is_set,
                 max_pages=settings["max_pages"],
                 use_browser=settings["use_browser"],
+                ai=cogni.review if settings.get("ai_review") and cogni.status()["connected"] else None,
             )
             result["id"] = storage.save_run(result)
             self._push("onDone", result)
@@ -90,6 +91,21 @@ class Api:
             self._push("onStopped", {})
         except Exception as error:
             self._push("onError", {"message": str(error)[:300]})
+
+    # ---- Cogni AI review -------------------------------------------------
+    def cogni_status(self):
+        return cogni.status()
+
+    def cogni_connect(self, email, password):
+        try:
+            cogni.connect(email, password)
+            return {"ok": True, **cogni.status()}
+        except cogni.CogniError as error:
+            return {"ok": False, "error": str(error)}
+
+    def cogni_disconnect(self):
+        cogni.forget_account()
+        return {"ok": True, **cogni.status()}
 
     def stop(self):
         self._stop.set()
@@ -259,6 +275,10 @@ def selftest(report_path):
     check("ui files bundled", ui_files)
     check("keyword list bundled", keywords)
     check("payment provider list bundled", provider_list)
+    def ai_module():
+        assert cogni.build_prompt("A", "u", [], ["Cards"]) is None
+
+    check("AI review module", ai_module)
     check("history database", history)
     check("window toolkit", window_toolkit)
     check("browser driver", browser_driver)

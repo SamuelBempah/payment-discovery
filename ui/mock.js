@@ -4,6 +4,7 @@
   // Inside the desktop window (WebView2) the real backend arrives a moment after load, so never mock there.
   if (window.pywebview || (window.chrome && window.chrome.webview)) return;
 
+  let cogniOn = false;
   const sample = {
     id: 1,
     company: "Jumia Ghana",
@@ -35,6 +36,8 @@
       { category: "Digital wallets", term: "PayPal", page: "https://blog.example.org/ghana-shopping", source: "search result",
         quote: "Some shoppers prefer PayPal for international marketplaces, but local sites rely on mobile money" },
     ],
+    ai: { used: true, error: "", note: "Payment is described as cash or card on delivery.", added_methods: 1, added_providers: 0,
+          unverified: [{ kind: "method", name: "Bank transfer (Bank transfer)", quote: "pay by bank transfer to our account" }] },
     providers: [
       { provider: "Paystack", region: "Africa", points: 4, confidence: "High",
         pages: { "https://www.jumia.com.gh/checkout/": "page code (integration)" } },
@@ -65,6 +68,9 @@
   const api = {
     app_info: async () => ({ version: "1.1.0 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),
     get_settings: async () => settings,
+    cogni_status: async () => ({ connected: cogniOn, email: cogniOn ? "you@example.com" : "" }),
+    cogni_connect: async (email) => { await wait(900); if (!email) return { ok: false, error: "Enter the email and password you use for Dwenlite Cogni." }; cogniOn = true; return { ok: true }; },
+    cogni_disconnect: async () => { cogniOn = false; return { ok: true }; },
     check_update: async () => {
       await wait(900);
       return { ok: true, available: true, current: "1.1.0", version: "1.1.9", size: 160e6,

@@ -221,7 +221,7 @@ function log(message) {
   box.scrollTop = box.scrollHeight;
 }
 
-const ORDER = ["site", "pages", "search", "score"];
+const ORDER = ["site", "pages", "search", "score", "ai"];
 let latestProgress = null;
 let queuedLogs = [];
 let frameQueued = false;
@@ -317,7 +317,7 @@ function methodBlock(method, evidence) {
         const proof = proofs.find((p) => p.page === url);
         return h("div", { class: "ev-item" },
           h("div", { class: "ev-top" }, sourceChip(label), linkButton(url)),
-          proof ? h("div", { class: "quote" }, "…", highlight(proof.quote, method.term), "…") : null);
+          proof ? h("div", { class: "quote" }, "…", highlight(proof.quote, method.term), "…", proof.ai ? h("span", { class: "ai-tag mono", text: "FOUND BY AI" }) : null) : null);
       })));
 }
 
@@ -410,6 +410,20 @@ function renderResult(result) {
       h("div", { class: "cat-h" }, h("strong", { text: "Providers" }),
         h("span", { text: result.providers.length + (result.providers.length === 1 ? " provider" : " providers") })),
       result.providers.map((row) => providerBlock(row, result.provider_evidence || []))));
+  }
+
+  if (result.ai && (result.ai.used || result.ai.error)) {
+    const ai = result.ai;
+    root.append(h("div", { class: "card ai-card" },
+      h("h3", {}, "AI review", h("span", { class: "ai-tag mono", text: "COGNI" })),
+      ai.used
+        ? h("p", { class: "muted", text: (ai.added_methods + ai.added_providers
+            ? "Cogni found " + ai.added_methods + " more method(s) and " + ai.added_providers + " more provider(s), each backed by a quote from a page. They are marked below."
+            : "Cogni found nothing extra beyond the normal check.") + (ai.note ? " " + ai.note : "") })
+        : h("p", { class: "muted", text: "The AI review was skipped: " + ai.error }),
+      (ai.unverified || []).length ? h("div", { class: "ai-sug" },
+        h("div", { class: "muted", text: "Unverified suggestions (not counted, because the quote could not be found on a page):" }),
+        ai.unverified.map((u) => h("div", {}, h("b", { text: u.name }), h("span", { class: "mono", text: u.quote ? "  “" + u.quote + "”" : "" })))) : null));
   }
 
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Everything checked" }),
@@ -515,6 +529,8 @@ async function loadSettings() {
   $("#set-pages-val").textContent = settings.max_pages;
   $("#set-browser").checked = settings.use_browser;
   $("#set-autoupdate").checked = settings.auto_update;
+  $("#set-ai").checked = settings.ai_review !== false;
+  refreshAi();
   $("#set-dir").textContent = info.data_dir;
   if (!$("#upd-status").textContent) setUpdateStatus("Running v" + info.version + ".");
 }
@@ -528,9 +544,31 @@ function queueSave() {
       max_pages: Number($("#set-pages").value),
       use_browser: $("#set-browser").checked,
       auto_update: $("#set-autoupdate").checked,
+      ai_review: $("#set-ai").checked,
     });
     showSaveStatus("saved");
+    refreshAi();
   }, 350);
+}
+
+/* ---------- Cogni AI review ---------- */
+async function refreshAi() {
+  const [state, settings] = await Promise.all([api().cogni_status(), api().get_settings()]);
+  const on = state.connected && settings.ai_review !== false;
+  $("#step-ai").hidden = !on;
+  $("#ai-form").hidden = state.connected;
+  $("#ai-disconnect").hidden = !state.connected;
+  $("#ai-status").textContent = state.connected
+    ? "Connected as " + state.email + (settings.ai_review === false ? " (switched off)." : ".")
+    : "Not connected. Sign in with your Dwenlite Cogni email and password (not saved; only a protected sign-in token is).";
+}
+
+async function connectAi(button) {
+  const outcome = await withBusy(button, "Connecting…", () => api().cogni_connect($("#ai-email").value, $("#ai-pass").value));
+  $("#ai-pass").value = "";
+  if (!outcome.ok) { toast(outcome.error || "Could not connect."); return; }
+  toast("Cogni is connected.");
+  refreshAi();
 }
 
 /* ---------- updates ---------- */
@@ -624,6 +662,10 @@ function wire() {
   $("#set-pages").addEventListener("input", queueSave);
   $("#set-browser").addEventListener("change", queueSave);
   $("#set-autoupdate").addEventListener("change", queueSave);
+  $("#set-ai").addEventListener("change", queueSave);
+  $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
+  $("#ai-disconnect").addEventListener("click", async () => { await api().cogni_disconnect(); refreshAi(); });
+  refreshAi();
   $("#uc-go").addEventListener("click", installUpdate);
   $("#uc-later").addEventListener("click", () => { $("#update-card").hidden = true; });
   $("#upd-check").addEventListener("click", (e) => withBusy(e.currentTarget, "Checking…", () => checkUpdates(true)));

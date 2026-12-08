@@ -105,6 +105,7 @@
           <li data-stage="pages"><span class="dot"></span>Read payment-related pages</li>
           <li data-stage="search"><span class="dot"></span>Check public sources</li>
           <li data-stage="score"><span class="dot"></span>Score the evidence</li>
+          <li data-stage="ai" id="step-ai" hidden><span class="dot"></span>Quick AI review (Cogni)</li>
         </ol>
         <div class="bar"><div class="bar-fill" id="bar"></div></div>
         <div class="log mono" id="log" aria-live="polite"></div>
@@ -160,6 +161,23 @@
             <p class="muted">Add or remove the words TillScout searches for. Save the file, then run a new investigation.</p>
           </div>
           <button id="set-keywords" class="btn btn-ghost" type="button">Edit keywords</button>
+        </div>
+
+        <div class="card setting setting-ai">
+          <div>
+            <h3>AI review with Dwenlite Cogni</h3>
+            <p class="muted" id="ai-status">Not connected.</p>
+            <p class="muted">After the normal check, Cogni reads the payment wording that was found and can spot methods and providers the keyword list missed. One quick call. Only public page text and the company name are sent. Anything it reports must quote real words from a page, or it is shown as an unverified suggestion.</p>
+            <div class="ai-form" id="ai-form">
+              <input id="ai-email" class="input" type="email" placeholder="Cogni email" autocomplete="off" spellcheck="false">
+              <input id="ai-pass" class="input" type="password" placeholder="Cogni password" autocomplete="off">
+              <button id="ai-connect" class="btn btn-ghost" type="button">Connect</button>
+            </div>
+          </div>
+          <div class="setting-actions">
+            <button id="ai-disconnect" class="btn btn-ghost" type="button" hidden>Disconnect</button>
+            <label class="switch" title="Use Cogni in every investigation"><input id="set-ai" type="checkbox"><span></span></label>
+          </div>
         </div>
 
         <div class="card setting">
