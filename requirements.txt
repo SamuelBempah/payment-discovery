@@ -1,0 +1,7 @@
+ddgs
+httpx
+beautifulsoup4
+lxml
+tldextract
+pyyaml
+pytest
