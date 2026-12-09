@@ -78,7 +78,7 @@ def test_read_sites_from_text_csv_and_excel(tmp_path):
 
 def test_run_bulk_collects_rows_and_runs_extras(tmp_path):
     sites = [{"name": "A", "input": "a.com", "domain": "a.com", "rows": 1}, {"name": "B", "input": "b.com", "domain": "b.com", "rows": 1}]
-    fake = lambda text, progress=None, wayback=True: {"domain": text, "resolves": text != "b.com", "flags": []}  # noqa: E731
+    fake = lambda text, progress=None, wayback=True, use_browser=True: {"domain": text, "resolves": text != "b.com", "flags": []}  # noqa: E731
     events = []
     batch = bulk.run_bulk(sites, {"payments": True, "cogni": True}, progress=events.append, lookup=fake,
                           investigate=lambda n, u: {"channel": "Online", "methods": [{"term": "Visa"}], "providers": []},
@@ -93,7 +93,7 @@ def test_stop_keeps_partial_bulk_results():
     sites = [{"name": "", "input": f"s{i}.com", "domain": f"s{i}.com", "rows": 1} for i in range(5)]
     state = {"n": 0}
 
-    def fake(text, progress=None, wayback=True):
+    def fake(text, progress=None, wayback=True, use_browser=True):
         state["n"] += 1
         return {"domain": text, "resolves": False, "flags": []}
     batch = bulk.run_bulk(sites, {"workers": 1}, lookup=fake, should_stop=lambda: state["n"] >= 2)
@@ -142,3 +142,13 @@ def test_profile_review_checks_quotes_itself():
     out = cogni.profile_review("Kofi", "x", minutes=1, home=home, fetch=fetch, sleep=lambda s: None)
     assert out["used"] and out["profile"]["business_name"] == "Kofi Shop"
     assert [e["claim"] for e in out["evidence"]] == ["Based in Accra"] and [e["claim"] for e in out["unconfirmed"]] == ["Invented"]
+
+
+def test_certificate_date_format_is_read():
+    assert domaininfo.parse_date("Jul 11 12:00:00 2026 GMT").year == 2026
+
+
+def test_unreadable_site_is_not_reported_as_having_no_contacts():
+    info = {"domain": "x.com", "site": {"readable": False, "emails": [], "phones": []}}
+    flags = domaininfo.flags_for(info)
+    assert any("could not be read" in f for f in flags) and not any("No contact" in f for f in flags)

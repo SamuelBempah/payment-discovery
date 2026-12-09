@@ -13,7 +13,8 @@ import httpx
 import tldextract
 from bs4 import BeautifulSoup
 
-from .fetcher import USER_AGENT, can_fetch
+from .discover import find_links
+from .fetcher import USER_AGENT, can_fetch, get_page, looks_empty
 
 TIMEOUT = 12
 _bootstrap = {}
@@ -64,7 +65,7 @@ def parse_date(text):
     value = re.sub(r"\s*\(.*?\)$", "", value)
     for pattern in ("%Y-%m-%dT%H:%M:%S%z", "%Y-%m-%dT%H:%M:%SZ", "%Y-%m-%dT%H:%M:%S.%f%z", "%Y-%m-%dT%H:%M:%S",
                     "%Y-%m-%d %H:%M:%S", "%Y-%m-%d", "%d-%b-%Y", "%d-%b-%Y %H:%M:%S", "%d/%m/%Y", "%Y.%m.%d",
-                    "%Y/%m/%d", "%b %d %Y", "%d %b %Y", "%Y-%m-%d %H:%M:%S %Z", "%Y%m%d"):
+                    "%Y/%m/%d", "%b %d %H:%M:%S %Y %Z", "%b %d %Y", "%d %b %Y", "%Y-%m-%d %H:%M:%S %Z", "%Y%m%d"):
         try:
             moment = datetime.strptime(value, pattern)
             return moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
@@ -362,25 +363,63 @@ def site_profile(html, base_url):
     meta = soup.find("meta", attrs={"name": re.compile("^description$", re.I)})
     if meta and meta.get("content"):
         description = meta["content"].strip()
-    return {"title": title[:140], "description": description[:240], "emails": sorted(emails)[:6], "phones": sorted(phones)[:6],
+    return {"readable": len(text) >= 200, "excerpt": text[:1200], "title": title[:140], "description": description[:240], "emails": sorted(emails)[:6], "phones": sorted(phones)[:6],
             "socials": socials, "tech": tech + ([generator["content"][:40]] if generator and generator.get("content") else []),
             "registration_numbers": numbers[:5], "places": sorted(set(places))[:6],
             "mentions_ghana": "ghana" in low_text or "+233" in low_text or "gh₵" in low_text or "ghs" in low_text}
 
 
-def front_page(domain):
-    """Fetch the home page politely. Returns (html, final_url, headers, error)."""
+def front_page(domain, use_browser=True):
+    """Fetch the home page politely. Sites that draw themselves with JavaScript come back empty from a plain request,
+    so those are opened in the real browser too. Returns (html, final_url, headers, error)."""
+    last = "Could not connect"
     for url in (f"https://{domain}/", f"https://www.{domain}/", f"http://{domain}/"):
         try:
             if not can_fetch(url):
                 return "", url, {}, "robots.txt does not allow reading this site"
             response = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, follow_redirects=True)
             if response.status_code == 200:
-                return response.text, str(response.url), dict(response.headers), ""
+                html, final = response.text, str(response.url)
+                if use_browser and looks_empty(html):
+                    rendered = get_page(final, use_browser=True)
+                    if rendered.get("ok") and not looks_empty(rendered["html"]):
+                        html = rendered["html"]
+                return html, final, dict(response.headers), ""
             last = f"HTTP status {response.status_code}"
         except Exception as error:
             last = f"Could not connect ({str(error)[:60]})"
     return "", "", {}, last
+
+
+CONTACT_WORDS = ("contact", "about", "reach", "support", "help", "team", "location", "find-us", "store", "privacy", "terms")
+
+
+def merge_profiles(base, extra):
+    for key in ("emails", "phones", "registration_numbers", "places", "tech"):
+        base[key] = sorted(set(base.get(key, [])) | set(extra.get(key, [])))[:8]
+    for name, url in (extra.get("socials") or {}).items():
+        base.setdefault("socials", {}).setdefault(name, url)
+    base["mentions_ghana"] = base.get("mentions_ghana") or extra.get("mentions_ghana")
+    for key in ("title", "description"):
+        base[key] = base.get(key) or extra.get(key, "")
+    return base
+
+
+def extra_pages(html, base_url, use_browser=True, limit=3):
+    """Contact, about and similar pages linked from the home page: where phones, emails and numbers usually are."""
+    out = []
+    for url, text in find_links(html, base_url).items():
+        words = (text + " " + url).lower()
+        if any(w in words for w in CONTACT_WORDS) and url not in out:
+            out.append(url)
+        if len(out) >= limit:
+            break
+    pages = []
+    for url in out:
+        got = get_page(url, use_browser=use_browser)
+        if got.get("ok"):
+            pages.append(got["html"])
+    return pages
 
 
 def flags_for(info):
@@ -411,16 +450,18 @@ def flags_for(info):
     if info.get("site_error"):
         flags.append("Website could not be read")
     site = info.get("site") or {}
-    if site and not (site.get("emails") or site.get("phones")):
-        flags.append("No contact email or phone on the home page")
-    if site and not site.get("registration_numbers"):
+    if site and not site.get("readable"):
+        flags.append("Website text could not be read (it may need a browser or be mostly images)")
+    elif site and not (site.get("emails") or site.get("phones")):
+        flags.append("No contact email or phone found on the pages read")
+    if site and site.get("readable") and not site.get("registration_numbers"):
         flags.append("No business registration or TIN number shown")
     if info.get("domain", "").endswith(".gh") is False and site.get("mentions_ghana"):
         flags.append("Ghana business on a non-.gh domain")
     return flags
 
 
-def lookup(text, progress=None, wayback=True):
+def lookup(text, progress=None, wayback=True, use_browser=True):
     """Everything above for one address. Never raises; each part fills in what it can."""
     emit = progress or (lambda message: None)
     domain = registered_domain(text)
@@ -463,11 +504,20 @@ def lookup(text, progress=None, wayback=True):
         info["first_archived"] = ""
 
     emit(f"{domain}: reading the home page")
-    html, final_url, headers, site_error = front_page(domain) if info["resolves"] else ("", "", {}, "The domain does not resolve")
+    html, final_url, headers, site_error = front_page(domain, use_browser) if info["resolves"] else ("", "", {}, "The domain does not resolve")
     info["site_error"] = site_error
     info["final_url"] = final_url
     info["server"] = headers.get("server", "")[:60]
     info["powered_by"] = headers.get("x-powered-by", "")[:60]
     info["site"] = site_profile(html, final_url) if html else {}
+    if html:
+        emit(f"{domain}: contact and about pages")
+        for page_html in extra_pages(html, final_url, use_browser):
+            more = site_profile(page_html, final_url)
+            keep_excerpt = info["site"].get("excerpt", "")
+            merge_profiles(info["site"], more)
+            if len(keep_excerpt) < 400:
+                info["site"]["excerpt"] = (keep_excerpt + " " + more.get("excerpt", ""))[:1200]
+            info["site"]["readable"] = info["site"].get("readable") or more.get("readable")
     info["flags"] = flags_for(info)
     return info

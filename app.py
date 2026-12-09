@@ -203,7 +203,12 @@ class Api:
 
         def profile(subject, url, row):
             info = row["info"]
-            known = f"domain {info.get('domain')}, registered {info.get('registered') or 'unknown'}, site title '{(info.get('site') or {}).get('title', '')}'"
+            site = info.get("site") or {}
+            known = (f"domain {info.get('domain')}, registered {info.get('registered') or 'unknown'}, registrar {info.get('registrar') or 'unknown'}. "
+                     f"TillScout read the site and found: title '{site.get('title', '')}'; emails {site.get('emails') or 'none'}; "
+                     f"phones {site.get('phones') or 'none'}; social {list((site.get('socials') or {}).keys()) or 'none'}; "
+                     f"registration numbers {site.get('registration_numbers') or 'none'}; places {site.get('places') or 'none'}. "
+                     f"Text of the home page: {site.get('excerpt') or '(nothing readable: the site draws itself with JavaScript, so rely on searches and social pages)'}")
             return cogni.profile_review(f"{subject} ({url})", known, minutes=settings["ai_minutes"], should_stop=self._stop.is_set)
 
         investigate = None
@@ -212,7 +217,7 @@ class Api:
                 name, url, should_stop=self._stop.is_set, max_pages=min(settings["max_pages"], 10), use_browser=False, ai=None)
         try:
             batch = bulk.run_bulk(
-                sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True,
+                sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True, "use_browser": settings["use_browser"],
                         "title": str(options.get("title") or "Website list")[:80]},
                 progress=lambda event: self._push("onBulk", event), should_stop=self._stop.is_set,
                 investigate=investigate, profile=profile if use_ai else None)
@@ -246,7 +251,7 @@ class Api:
             batch = tiktok.collect(
                 queries, max_profiles=int(options.get("max_profiles") or 40),
                 progress=lambda event: self._push("onTiktok", event), should_stop=self._stop.is_set,
-                data_dir_path=data_dir(), lookup_site=lambda link: domaininfo.lookup(link, wayback=False),
+                data_dir_path=data_dir(), lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"]),
                 profile_ai=profile_ai if use_ai else None)
             batch["id"] = storage.save_batch(batch)
             self._push("onTiktokDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"], "notes": batch["notes"]})
