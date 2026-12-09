@@ -89,3 +89,86 @@ def export_xlsx(result, path):
     _sheet(workbook, "Sources", ["Type", "Address", "Note"], source_rows, [18, 80, 50])
 
     workbook.save(path)
+
+
+# ---------------------------------------------------------------- bulk websites and TikTok lists
+def _join(values, sep="; "):
+    return sep.join(str(v) for v in values if v)
+
+
+def site_columns(info):
+    """The domain facts that both the bulk list and a TikTok bio link share, in one fixed column order."""
+    info = info or {}
+    dns = info.get("dns") or {}
+    host = info.get("hosting") or {}
+    cert = info.get("certificate") or {}
+    site = info.get("site") or {}
+    return [info.get("domain", ""), info.get("registrar", ""), info.get("registered", ""), info.get("age_years", ""),
+            info.get("expires", ""), info.get("updated", ""), info.get("registrant", ""), info.get("registration_source", ""),
+            _join(info.get("nameservers", [])), _join(dns.get("a", [])), host.get("network", ""), host.get("country", ""),
+            cert.get("issuer", ""), cert.get("valid_to", ""), info.get("first_archived", ""), info.get("server", ""),
+            _join(site.get("tech", [])), _join(site.get("emails", [])), _join(site.get("phones", [])),
+            _join(f"{k}: {v}" for k, v in (site.get("socials") or {}).items()), _join(site.get("registration_numbers", [])),
+            _join(site.get("places", [])), _join(info.get("flags", [])),
+            info.get("site_error") or info.get("registration_error") or info.get("error", "")]
+
+
+SITE_HEADERS = ["Domain", "Registrar", "Registered", "Age (years)", "Expires", "Last updated", "Registrant", "Record source",
+                "Name servers", "IP address", "Hosting network", "Hosting country", "Certificate issuer", "Certificate valid to",
+                "First seen online", "Server", "Technology", "Emails on site", "Phones on site", "Social accounts",
+                "Registration / TIN numbers", "Places mentioned", "Flags", "Notes"]
+AI_HEADERS = ["Cogni: business name", "Cogni: operator", "Cogni: location", "Cogni: sector", "Cogni: summary", "Cogni: payment methods"]
+
+
+def _ai_columns(profile):
+    profile = (profile or {}).get("profile") or {}
+    return [profile.get("business_name", ""), profile.get("operator", "") or profile.get("legal_name", ""), profile.get("location", ""),
+            profile.get("sector", ""), profile.get("description", ""), _join(profile.get("payment_methods", []))]
+
+
+def bulk_table(batch):
+    headers = ["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers"] + AI_HEADERS
+    rows = []
+    for row in batch.get("rows", []):
+        pay = row.get("payments") or {}
+        rows.append([row.get("name", ""), row.get("input", "")] + site_columns(row.get("info")) +
+                    [pay.get("channel", ""), _join(pay.get("methods", [])), _join(pay.get("providers", []))] + _ai_columns(row.get("profile")))
+    return headers, rows
+
+
+def tiktok_table(batch):
+    headers = ["Handle", "TikTok page", "Name", "Followers", "Bio", "Link in bio", "Phones", "Emails", "WhatsApp", "Ghana evidence",
+               "Business evidence", "Confidence", "Found by search", "Video links"] + SITE_HEADERS + AI_HEADERS
+    rows = []
+    for row in batch.get("rows", []):
+        rows.append(["@" + row.get("handle", ""), row.get("url", ""), row.get("name", ""), row.get("followers", ""), row.get("bio", ""),
+                     row.get("link", ""), _join(row.get("phones", [])), _join(row.get("emails", [])), _join(row.get("whatsapp", [])),
+                     _join(row.get("ghana_signals", [])), _join(row.get("business_signals", [])), row.get("confidence", ""),
+                     _join(row.get("queries", [])), _join(v["url"] for v in row.get("videos", []))] +
+                    (site_columns(row.get("site")) if row.get("site") else [""] * len(SITE_HEADERS)) + _ai_columns(row.get("profile_ai")))
+    return headers, rows
+
+
+def export_batch(batch, path, fmt):
+    headers, rows = (tiktok_table if batch.get("kind") == "tiktok" else bulk_table)(batch)
+    if fmt == "csv":
+        with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(headers)
+            for row in rows:
+                writer.writerow([safe_text(c) for c in row])
+        return
+    workbook = Workbook()
+    workbook.remove(workbook.active)
+    _sheet(workbook, "TikTok accounts" if batch.get("kind") == "tiktok" else "Websites", headers, rows, [24] * len(headers))
+    evidence = []
+    for row in batch.get("rows", []):
+        profile = row.get("profile") or row.get("profile_ai") or {}
+        who = row.get("domain") or "@" + row.get("handle", "")
+        for item in profile.get("evidence", []):
+            evidence.append([who, "checked", item["claim"], item["quote"], item["page"]])
+        for item in profile.get("unconfirmed", []):
+            evidence.append([who, "unconfirmed", item["claim"], item["quote"], item["page"]])
+    if evidence:
+        _sheet(workbook, "Cogni evidence", ["Subject", "Status", "Claim", "Quote", "Page"], evidence, [26, 14, 50, 70, 50])
+    workbook.save(path)

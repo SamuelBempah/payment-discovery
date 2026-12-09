@@ -1,0 +1,295 @@
+"""TikTok mode: open TikTok in a visible browser window, search for Ghanaian businesses advertising there, read each
+public profile, and report who they are and how to reach them.
+
+How it behaves (on purpose):
+- It browses like a person: one window, slowly, a few searches, no login is forced.
+- It never solves or bypasses a security check or login wall. When TikTok shows one, TillScout waits while the officer
+  completes it in the open window, then carries on. If nothing changes it stops and says so.
+- It only reads what a public page shows (name, bio, public counts, link in bio, video captions)."""
+import json
+import os
+import random
+import re
+import time
+from urllib.parse import quote
+
+from .domaininfo import EMAIL, GH_PHONE
+
+DEFAULT_QUERIES = [
+    "ghana business", "accra online shop", "kumasi shop", "ghana fashion brand", "accra delivery order",
+    "ghana skincare", "ghana hair vendor", "accra food vendor", "ghana electronics shop", "ghana momo payment shop",
+]
+GHANA_WORDS = ("ghana", "accra", "kumasi", "tema", "takoradi", "tamale", "cape coast", "sunyani", "koforidua", "madina",
+               "osu", "east legon", "spintex", "adenta", "dansoman", "kasoa", "labadi", "achimota", "lapaz", "kaneshie",
+               "ghc", "ghs", "cedi", "cedis", "gh", "gh\u20b5", "\U0001F1EC\U0001F1ED", "+233")
+GHANA_RE = re.compile(r"(?<![A-Za-z0-9])(" + "|".join(re.escape(w) for w in GHANA_WORDS) + r")(?![A-Za-z0-9])", re.IGNORECASE)
+BUSINESS_WORDS = ("order", "dm to order", "dm for", "delivery", "deliver", "shop", "store", "boutique", "vendor", "available",
+                  "price", "whatsapp", "call", "contact", "pay", "momo", "mobile money", "cash on delivery", "wholesale",
+                  "retail", "orders", "booking", "brand", "ltd", "limited", "enterprise", "services", "sales", "buy")
+CHECK_WORDS = ("verify to continue", "drag the slider", "select 2 objects", "captcha", "security check", "log in to tiktok",
+               "sign up for tiktok", "log in to follow")
+
+HANDLE = re.compile(r"tiktok\.com/@([A-Za-z0-9._]{2,40})(?:/video/(\d+))?")
+
+
+def ghana_signals(text):
+    hits = [m.lower() for m in GHANA_RE.findall(text or "")]
+    if GH_PHONE.search(text or ""):
+        hits.append("Ghana phone number")
+    return sorted(set(hits))
+
+
+def business_signals(text):
+    low = (text or "").lower()
+    return sorted({w for w in BUSINESS_WORDS if w in low})
+
+
+def _plus233(number):
+    digits = re.sub(r"\D", "", number)
+    if digits.startswith("233"):
+        digits = digits[3:]
+    return "+233" + digits.lstrip("0")
+
+
+def contacts_from(text, link=""):
+    text = text or ""
+    phones = sorted({_plus233(m) for m in GH_PHONE.findall(text)})
+    emails = sorted({e.lower() for e in EMAIL.findall(text)})
+    whatsapp = sorted({m for m in re.findall(r"(?:wa\.me/|api\.whatsapp\.com/send\?phone=)\+?(\d{9,15})", f"{text} {link}")})
+    return {"phones": phones[:6], "emails": emails[:4], "whatsapp": whatsapp[:3]}
+
+
+def find_user(data):
+    """Locate the profile record inside TikTok's embedded page data, whatever the page version nests it under."""
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if "uniqueId" in item and ("signature" in item or "nickname" in item):
+                return item
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return None
+
+
+def find_stats(data, unique_id):
+    stack = [data]
+    while stack:
+        item = stack.pop()
+        if isinstance(item, dict):
+            if "followerCount" in item and ("videoCount" in item or "heartCount" in item):
+                return item
+            stack.extend(item.values())
+        elif isinstance(item, list):
+            stack.extend(item)
+    return {}
+
+
+def parse_profile_html(html):
+    """Name, bio, counts and link in bio from a public profile page. Empty dict when nothing could be read."""
+    match = re.search(r'<script[^>]*id="(?:__UNIVERSAL_DATA_FOR_REHYDRATION__|SIGI_STATE)"[^>]*>(.*?)</script>', html or "", re.S)
+    if not match:
+        return {}
+    try:
+        data = json.loads(match.group(1))
+    except ValueError:
+        return {}
+    user = find_user(data)
+    if not user:
+        return {}
+    stats = find_stats(data, user.get("uniqueId")) or {}
+    link = ""
+    bio_link = user.get("bioLink")
+    if isinstance(bio_link, dict):
+        link = str(bio_link.get("link", ""))
+    return {"handle": str(user.get("uniqueId", "")), "name": str(user.get("nickname", "")), "bio": str(user.get("signature", "")),
+            "verified": bool(user.get("verified")), "followers": int(stats.get("followerCount", 0) or 0),
+            "videos": int(stats.get("videoCount", 0) or 0), "link": link,
+            "region": str(user.get("region", "")), "business_account": bool(user.get("commerceUserInfo", {}).get("commerceUser")) if isinstance(user.get("commerceUserInfo"), dict) else False}
+
+
+def collect_anchors(anchors):
+    """anchors: [{"href","text"}] from a search page -> {handle: {"videos":[{url,caption}], "text": ...}}."""
+    found = {}
+    for anchor in anchors:
+        match = HANDLE.search(anchor.get("href", ""))
+        if not match:
+            continue
+        handle = match.group(1)
+        entry = found.setdefault(handle, {"videos": [], "text": ""})
+        text = " ".join(str(anchor.get("text", "")).split())[:300]
+        if match.group(2):
+            url = f"https://www.tiktok.com/@{handle}/video/{match.group(2)}"
+            if url not in {v["url"] for v in entry["videos"]} and len(entry["videos"]) < 5:
+                entry["videos"].append({"url": url, "caption": text})
+        if text and text not in entry["text"]:
+            entry["text"] = (entry["text"] + " " + text).strip()[:600]
+    return found
+
+
+def judge(handle, profile, seen_text):
+    """Combine bio, captions and search text into Ghana and business evidence and an overall confidence."""
+    blob = " ".join([profile.get("name", ""), profile.get("bio", ""), seen_text or "", profile.get("region", "")])
+    ghana = ghana_signals(blob)
+    if profile.get("region", "").upper() == "GH":
+        ghana.append("TikTok region GH")
+    business = business_signals(blob)
+    if profile.get("link"):
+        business.append("link in bio")
+    if profile.get("business_account"):
+        business.append("TikTok business account")
+    score = (2 if len(ghana) >= 2 else 1 if ghana else 0) + (2 if len(business) >= 3 else 1 if business else 0)
+    confidence = "High" if score >= 4 else "Medium" if score >= 3 else "Low"
+    return {"ghana_signals": sorted(set(ghana)), "business_signals": sorted(set(business)), "score": score,
+            "confidence": confidence, "keep": bool(ghana) and bool(business)}
+
+
+def _needs_person(text):
+    low = (text or "").lower()
+    return any(w in low for w in CHECK_WORDS)
+
+
+def _open_context(playwright, profile_dir):
+    last = None
+    for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
+        try:
+            return playwright.chromium.launch_persistent_context(
+                profile_dir, headless=False, viewport={"width": 1280, "height": 900}, locale="en-GH", **options)
+        except Exception as error:
+            last = error
+    raise last
+
+
+def _wait_for(page, ready, progress, should_stop, seconds=150):
+    """Wait while the officer completes a security check or login in the open window. Never interacts with it."""
+    end = time.time() + seconds
+    told = False
+    while time.time() < end:
+        if should_stop():
+            return False
+        try:
+            body = page.inner_text("body", timeout=3000)
+        except Exception:
+            body = ""
+        if ready(page) and not _needs_person(body[:1500]):
+            return True
+        if not told:
+            progress("TikTok is asking for a check or login. Complete it in the TikTok window; TillScout will carry on by itself.")
+            told = True
+        page.wait_for_timeout(2500)
+    return False
+
+
+ANCHORS_JS = """() => [...document.querySelectorAll('a[href*="/@"]')].map(a => {
+  let node = a, text = '';
+  for (let i = 0; i < 4 && node; i++) { text = (node.innerText || '').trim(); if (text.length > 20) break; node = node.parentElement; }
+  return {href: a.href, text: (text || a.getAttribute('title') || '').slice(0, 300)};
+})"""
+
+
+def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop=None, data_dir_path=".",
+            lookup_site=None, profile_ai=None):
+    """Run the whole TikTok pass. progress(event) gets {"message","percent","row"?}. Returns a batch dict."""
+    from datetime import datetime, timezone
+    from playwright.sync_api import sync_playwright
+    emit = progress or (lambda event: None)
+    stopped = should_stop or (lambda: False)
+    queries = [q.strip() for q in (queries or DEFAULT_QUERIES) if q.strip()][:20]
+    seen, notes = {}, []
+    rows = []
+    outcome = {"kind": "tiktok", "title": "TikTok businesses", "created": datetime.now(timezone.utc).isoformat(),
+               "queries": queries, "rows": rows, "notes": notes, "count": 0, "stopped": False}
+
+    def say(message, percent=None, row=None):
+        emit({"message": message, "percent": percent, "row": row})
+
+    with sync_playwright() as playwright:
+        context = _open_context(playwright, os.path.join(data_dir_path, "tiktok-profile"))
+        try:
+            page = context.pages[0] if context.pages else context.new_page()
+            for number, query in enumerate(queries, start=1):
+                if stopped():
+                    break
+                say(f"Searching TikTok: {query}", int(25 * (number - 1) / max(len(queries), 1)))
+                url = "https://www.tiktok.com/search/video?q=" + quote(query)
+                try:
+                    page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                except Exception as error:
+                    notes.append(f"Could not open the search for '{query}': {str(error)[:80]}")
+                    continue
+                page.wait_for_timeout(3500)
+                has_results = lambda p: p.locator('a[href*="/@"]').count() > 0  # noqa: E731
+                if not has_results(page) and not _wait_for(page, has_results, say, stopped):
+                    notes.append(f"TikTok showed no results for '{query}' (a security check, a login wall, or nothing posted).")
+                    continue
+                for _ in range(scrolls):
+                    if stopped():
+                        break
+                    page.mouse.wheel(0, random.randint(900, 1400))
+                    page.wait_for_timeout(random.randint(1500, 2600))
+                try:
+                    anchors = page.evaluate(ANCHORS_JS)
+                except Exception:
+                    anchors = []
+                for handle, entry in collect_anchors(anchors).items():
+                    known = seen.setdefault(handle, {"videos": [], "text": "", "queries": []})
+                    known["videos"] = (known["videos"] + [v for v in entry["videos"] if v["url"] not in {x["url"] for x in known["videos"]}])[:5]
+                    known["text"] = (known["text"] + " " + entry["text"]).strip()[:800]
+                    if query not in known["queries"]:
+                        known["queries"].append(query)
+
+            handles = sorted(seen, key=lambda h: (-len(seen[h]["queries"]), -len(seen[h]["videos"])))[:max_profiles]
+            say(f"Found {len(seen)} accounts; reading {len(handles)} profiles", 25)
+            for number, handle in enumerate(handles, start=1):
+                if stopped():
+                    break
+                say(f"Reading @{handle}", 25 + int(45 * number / max(len(handles), 1)))
+                profile = {}
+                try:
+                    page.goto(f"https://www.tiktok.com/@{handle}", wait_until="domcontentloaded", timeout=45000)
+                    page.wait_for_timeout(2500)
+                    profile = parse_profile_html(page.content())
+                    if not profile:
+                        ready = lambda p: bool(parse_profile_html(p.content()))  # noqa: E731
+                        if _wait_for(page, ready, say, stopped, seconds=60):
+                            profile = parse_profile_html(page.content())
+                except Exception as error:
+                    notes.append(f"@{handle}: {str(error)[:80]}")
+                page.wait_for_timeout(random.randint(1800, 3500))
+                verdict = judge(handle, profile, seen[handle]["text"])
+                if not verdict["keep"]:
+                    continue
+                contacts = contacts_from(f"{profile.get('bio', '')} {seen[handle]['text']}", profile.get("link", ""))
+                row = {"handle": handle, "url": f"https://www.tiktok.com/@{handle}", "name": profile.get("name", ""),
+                       "bio": profile.get("bio", ""), "followers": profile.get("followers", 0), "verified": profile.get("verified", False),
+                       "link": profile.get("link", ""), "queries": seen[handle]["queries"], "videos": seen[handle]["videos"],
+                       "readable": bool(profile), **contacts, **verdict, "site": None, "profile_ai": None}
+                rows.append(row)
+                say(f"Kept @{handle}", None, row)
+        finally:
+            context.close()
+
+    deep = [r for r in rows if not stopped()]
+    for number, row in enumerate(deep, start=1):
+        if row["link"] and lookup_site and "tiktok.com" not in row["link"]:
+            say(f"Checking the website in @{row['handle']}'s bio", 70 + int(10 * number / max(len(deep), 1)))
+            try:
+                row["site"] = lookup_site(row["link"])
+            except Exception as error:
+                row["site_error"] = str(error)[:120]
+    if profile_ai:
+        for number, row in enumerate(deep, start=1):
+            if stopped():
+                break
+            say(f"Cogni deep dive: @{row['handle']}", 80 + int(20 * (number - 1) / max(len(deep), 1)))
+            try:
+                row["profile_ai"] = profile_ai(row)
+            except Exception as error:
+                row["profile_ai"] = {"used": False, "error": str(error)[:200]}
+            say(f"Finished @{row['handle']}", None, row)
+    outcome["count"] = len(rows)
+    outcome["stopped"] = stopped()
+    if not rows and not notes:
+        notes.append("No Ghanaian business accounts were found for these searches.")
+    return outcome

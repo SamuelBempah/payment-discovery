@@ -8,3 +8,4 @@ playwright
 pywebview
 openpyxl
 pytest
+dnspython

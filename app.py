@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import engine, export, storage, updater
+from src import bulk, domaininfo, engine, export, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import cogni, windowstate
@@ -36,6 +36,7 @@ class Api:
         self._worker = None
         self._update_info = None
         self._installing = False
+        self._pending_sites = []
 
     # ---- helpers -------------------------------------------------------
     def _push(self, handler, payload):
@@ -155,6 +156,132 @@ class Api:
         (export.export_xlsx if fmt == "xlsx" else export.export_csv)(result, path)
         return {"ok": True, "path": path}
 
+    # ---- bulk website list and TikTok -----------------------------------------
+    def _dialog(self, kind, **kwargs):
+        import webview
+        enum = getattr(webview, "FileDialog", None)
+        mode = getattr(enum, kind, None) if enum else None
+        if mode is None:
+            mode = getattr(webview, kind + "_DIALOG")
+        return self._window.create_file_dialog(mode, **kwargs)
+
+    def _busy(self):
+        return self._worker is not None and self._worker.is_alive()
+
+    def _cogni_ready(self, settings):
+        return bool(settings.get("ai_review") and cogni.status()["connected"])
+
+    def pick_sites_file(self):
+        chosen = self._dialog("OPEN", file_types=("Website lists (*.xlsx;*.xlsm;*.csv;*.txt)", "All files (*.*)"))
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        try:
+            found = bulk.read_sites(path)
+        except Exception as error:
+            return {"ok": False, "error": "That file could not be read: " + str(error)[:120]}
+        if not found["sites"]:
+            return {"ok": False, "error": "No website addresses were found in that file."}
+        self._pending_sites = found["sites"]
+        return {"ok": True, "file": os.path.basename(path), "count": len(found["sites"]), "rows_read": found["rows_read"],
+                "skipped": found["skipped"], "preview": [{"name": x["name"], "domain": x["domain"]} for x in found["sites"][:8]]}
+
+    def bulk_start(self, options):
+        options = options or {}
+        if not self._pending_sites:
+            return {"ok": False, "error": "Choose a file first."}
+        if self._busy():
+            return {"ok": False, "error": "Something is already running."}
+        self._stop.clear()
+        self._worker = threading.Thread(target=self._run_bulk, args=(list(self._pending_sites), options), daemon=True)
+        self._worker.start()
+        return {"ok": True}
+
+    def _run_bulk(self, sites, options):
+        settings = load_settings()
+        use_ai = bool(options.get("cogni")) and self._cogni_ready(settings)
+
+        def profile(subject, url, row):
+            info = row["info"]
+            known = f"domain {info.get('domain')}, registered {info.get('registered') or 'unknown'}, site title '{(info.get('site') or {}).get('title', '')}'"
+            return cogni.profile_review(f"{subject} ({url})", known, minutes=settings["ai_minutes"], should_stop=self._stop.is_set)
+
+        investigate = None
+        if options.get("payments"):
+            investigate = lambda name, url: engine.investigate(  # noqa: E731
+                name, url, should_stop=self._stop.is_set, max_pages=min(settings["max_pages"], 10), use_browser=False, ai=None)
+        try:
+            batch = bulk.run_bulk(
+                sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True,
+                        "title": str(options.get("title") or "Website list")[:80]},
+                progress=lambda event: self._push("onBulk", event), should_stop=self._stop.is_set,
+                investigate=investigate, profile=profile if use_ai else None)
+            batch["id"] = storage.save_batch(batch)
+            self._push("onBulkDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"]})
+        except Exception as error:
+            self._push("onBulkError", {"message": str(error)[:300]})
+
+    def tiktok_start(self, options):
+        options = options or {}
+        if self._busy():
+            return {"ok": False, "error": "Something is already running."}
+        self._stop.clear()
+        self._worker = threading.Thread(target=self._run_tiktok, args=(options,), daemon=True)
+        self._worker.start()
+        return {"ok": True}
+
+    def tiktok_default_queries(self):
+        return tiktok.DEFAULT_QUERIES
+
+    def _run_tiktok(self, options):
+        settings = load_settings()
+        use_ai = bool(options.get("cogni")) and self._cogni_ready(settings)
+        queries = [q for q in str(options.get("queries") or "").splitlines() if q.strip()] or None
+
+        def profile_ai(row):
+            known = f"TikTok bio: {row['bio']}; link in bio: {row['link'] or 'none'}; phones: {', '.join(row['phones']) or 'none'}"
+            return cogni.profile_review(f"TikTok account @{row['handle']} ({row['name']}) {row['url']}", known,
+                                        minutes=settings["ai_minutes"], should_stop=self._stop.is_set)
+        try:
+            batch = tiktok.collect(
+                queries, max_profiles=int(options.get("max_profiles") or 40),
+                progress=lambda event: self._push("onTiktok", event), should_stop=self._stop.is_set,
+                data_dir_path=data_dir(), lookup_site=lambda link: domaininfo.lookup(link, wayback=False),
+                profile_ai=profile_ai if use_ai else None)
+            batch["id"] = storage.save_batch(batch)
+            self._push("onTiktokDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"], "notes": batch["notes"]})
+        except Exception as error:
+            self._push("onTiktokError", {"message": str(error)[:300]})
+
+    def batches(self, kind):
+        return storage.list_batches(kind)
+
+    def get_batch(self, batch_id):
+        return storage.get_batch(int(batch_id))
+
+    def delete_batch(self, batch_id):
+        storage.delete_batch(int(batch_id))
+        return {"ok": True}
+
+    def export_batch(self, batch_id, fmt):
+        batch = storage.get_batch(int(batch_id))
+        if not batch:
+            return {"ok": False, "error": "Not found."}
+        fmt = "xlsx" if fmt == "xlsx" else "csv"
+        chosen = self._dialog("SAVE", save_filename=f"tillscout-{batch['kind']}-{_safe_name(batch.get('title', 'list'))}.{fmt}")
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        if not path.lower().endswith("." + fmt):
+            path += "." + fmt
+        export.export_batch(batch, path, fmt)
+        return {"ok": True, "path": path}
+
+    def open_path(self, path):
+        if isinstance(path, str) and os.path.exists(path):
+            self._open_path(os.path.dirname(path))
+        return {"ok": True}
+
     # ---- updates ---------------------------------------------------------
     def check_update(self):
         info = updater.check_for_update(VERSION)
@@ -239,7 +366,7 @@ def selftest(report_path):
         assert "Paystack" in load_providers()
 
     def ui_files():
-        for name in ("index.html", "style.css", "app.js", "splash.js"):
+        for name in ("index.html", "style.css", "app.js", "tools.js", "splash.js"):
             assert os.path.exists(resource_path(f"ui/{name}")), name
 
     def keywords():
@@ -283,6 +410,12 @@ def selftest(report_path):
         with open(path, "rb") as handle:
             assert handle.read(4) == b"\x00\x00\x01\x00", "not an .ico file"
 
+    def new_modules():
+        import dns.resolver  # noqa: F401
+        assert domaininfo.registered_domain("https://shop.example.com.gh/x") == "example.com.gh"
+        assert tiktok.ghana_signals("Accra delivery")
+
+    check("domain lookup and TikTok modules", new_modules)
     check("app icon bundled", icon_file)
     check("ui files bundled", ui_files)
     check("keyword list bundled", keywords)

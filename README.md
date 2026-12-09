@@ -69,3 +69,9 @@ TillScout also reports which providers (Paystack, Flutterwave, Hubtel, Stripe, P
 ## AI review with Dwenlite Cogni
 
 In Settings, connect your Dwenlite Cogni account (email and password; the password is not saved, only a sign-in token protected for your Windows user). After the normal check, TillScout makes **one** call to Cogni with short payment-related excerpts of the pages it read. Cogni's findings only count when they quote words that really appear on a page TillScout read; anything else is shown as an unverified suggestion. It can be switched off in Settings, and a failure never stops an investigation.
+
+## Website list and TikTok (v1.2)
+
+**Website list.** Choose an Excel, CSV or text file of websites. For each site TillScout collects the registrar, registration, update and expiry dates and domain age (RDAP, falling back to WHOIS, which covers `.gh`), name servers, IP address and hosting network and country, security certificate, when the site first appeared online (Internet Archive), and what the home page publishes: emails, Ghana phone numbers, social accounts, technology, TIN or registration numbers, places. It adds plain-language flags (new domain, hidden registrant, hosted abroad, no contact details, no registration number). Optional extras: a payment check per site, and a Cogni deep dive per site. Results save to the database and export to Excel or CSV.
+
+**TikTok.** Opens TikTok in its own visible browser window, runs the searches you edit, reads each public profile (bio, link in bio, counts, phones), keeps accounts with both Ghana and business signals, runs the domain check on a website in the bio, and optionally a Cogni deep dive per account. It works slowly like a person, never solves or bypasses a security check or login (it waits while you do it in the window), and TikTok's terms limit automated collection, so keep use modest and official.

@@ -36,6 +36,8 @@
     </div>
     <nav class="nav">
       <button class="nav-btn is-active" data-view="scan"><span class="nav-ico">&#9678;</span>Investigate</button>
+      <button class="nav-btn" data-view="bulk"><span class="nav-ico">&#9776;</span>Website list</button>
+      <button class="nav-btn" data-view="tiktok"><span class="nav-ico">&#9835;</span>TikTok</button>
       <button class="nav-btn" data-view="history"><span class="nav-ico">&#9636;</span>History</button>
       <button class="nav-btn" data-view="settings"><span class="nav-ico">&#9881;</span>Settings</button>
     </nav>
@@ -55,7 +57,7 @@
           <button class="btn btn-sm btn-ghost" id="uc-later" type="button">Later</button>
         </div>
       </div>
-      <div class="rail-note">Reads public pages only. Respects robots.txt.</div>
+      <div class="rail-note">Reads public pages only. Websites respect robots.txt.</div>
       <div class="rail-ver mono" id="ver">v1.0.0</div>
     </div>
   </aside>
@@ -119,6 +121,67 @@
       </div>
 
       <div id="st-result" class="stage wide" hidden></div>
+    </section>
+
+    <!-- ============ WEBSITE LIST ============ -->
+    <section id="view-bulk" class="view" hidden>
+      <div id="bulk-idle" class="stage wide">
+        <p class="eyebrow mono">WEBSITE LIST</p>
+        <h2>Check a whole list of websites</h2>
+        <p class="lede">Choose an Excel, CSV or text file of websites. For each one TillScout collects the public registration record (registrar, date registered, expiry), DNS and hosting, security certificate, when it first appeared online, and what the site itself publishes: contacts, social accounts, technology, business registration numbers. It flags anything worth a closer look.</p>
+        <div class="card tool-card">
+          <div class="tool-row">
+            <button id="bulk-pick" class="btn btn-signal" type="button">Choose file…</button>
+            <span class="muted" id="bulk-file">Excel (.xlsx), CSV or text. One website per row, with a name column if you have one.</span>
+          </div>
+          <div id="bulk-preview" class="tool-preview" hidden></div>
+          <label class="check"><input id="bulk-payments" type="checkbox"><span>Also check how each site collects payment <em class="muted">(slower)</em></span></label>
+          <label class="check"><input id="bulk-cogni" type="checkbox"><span>Cogni deep dive on every site: who is behind it, where it is, how it is reached <em class="muted">(much slower, needs Cogni connected in Settings)</em></span></label>
+          <div class="row-actions"><button id="bulk-go" class="btn btn-signal" type="button" disabled>Start</button></div>
+        </div>
+        <h3 class="tool-h">Previous lists</h3>
+        <div id="bulk-recent"></div>
+      </div>
+      <div id="bulk-running" class="stage wide" hidden>
+        <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>CHECKING WEBSITES</p>
+        <h2 id="bulk-title">Working…</h2>
+        <div class="bar"><div class="bar-fill" id="bulk-bar"></div></div>
+        <p class="muted mono" id="bulk-note"></p>
+        <div id="bulk-live" class="tool-live"></div>
+        <div class="row-actions"><button id="bulk-stop" class="btn btn-ghost" type="button">Stop and keep what is done</button></div>
+      </div>
+      <div id="bulk-result" class="stage wide" hidden></div>
+    </section>
+
+    <!-- ============ TIKTOK ============ -->
+    <section id="view-tiktok" class="view" hidden>
+      <div id="tt-idle" class="stage wide">
+        <p class="eyebrow mono">TIKTOK</p>
+        <h2>Find Ghanaian businesses advertising on TikTok</h2>
+        <p class="lede">TillScout opens TikTok in its own window, searches for Ghanaian businesses, reads each public profile (name, bio, link in bio, phone numbers) and keeps the accounts that look like a Ghanaian business. A website in the bio gets the full domain check. Cogni can dig deeper on each account.</p>
+        <div class="card tool-card">
+          <label class="tool-label" for="tt-queries">What to search for (one per line)</label>
+          <textarea id="tt-queries" class="input" rows="6" spellcheck="false"></textarea>
+          <div class="tool-row">
+            <label class="tool-label" for="tt-max">Profiles to read</label>
+            <select id="tt-max" class="input input-sm"><option>20</option><option selected>40</option><option>80</option><option>150</option></select>
+          </div>
+          <label class="check"><input id="tt-cogni" type="checkbox"><span>Cogni deep dive on every account kept <em class="muted">(much slower, needs Cogni connected in Settings)</em></span></label>
+          <p class="fine">A TikTok window will open and TillScout works through it slowly, like a person. If TikTok shows a security check or asks you to log in, complete it in that window and TillScout carries on; it never tries to get around one. TikTok's terms limit automated collection, so use this for official, public-interest review and keep the searches modest.</p>
+          <div class="row-actions"><button id="tt-go" class="btn btn-signal" type="button">Open TikTok and start</button></div>
+        </div>
+        <h3 class="tool-h">Previous TikTok runs</h3>
+        <div id="tt-recent"></div>
+      </div>
+      <div id="tt-running" class="stage wide" hidden>
+        <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>SEARCHING TIKTOK</p>
+        <h2>Working in the TikTok window…</h2>
+        <div class="bar"><div class="bar-fill" id="tt-bar"></div></div>
+        <p class="muted mono" id="tt-note"></p>
+        <div id="tt-live" class="tool-live"></div>
+        <div class="row-actions"><button id="tt-stop" class="btn btn-ghost" type="button">Stop and keep what is found</button></div>
+      </div>
+      <div id="tt-result" class="stage wide" hidden></div>
     </section>
 
     <!-- ============ HISTORY ============ -->
@@ -212,5 +275,6 @@
 <script src="splash.js"></script>
 <script src="mock.js"></script>
 <script src="app.js"></script>
+<script src="tools.js"></script>
 </body>
 </html>

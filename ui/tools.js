@@ -1,0 +1,247 @@
+"use strict";
+
+/* Website list and TikTok views. Everything from the web goes in through h() / textContent only. */
+window.Tools = (() => {
+  const show$ = (ids, name) => ids.forEach((id) => { $(id).hidden = id !== name; });
+  const BULK = ["#bulk-idle", "#bulk-running", "#bulk-result"];
+  const TT = ["#tt-idle", "#tt-running", "#tt-result"];
+  const live = { bulk: [], tt: [] };
+
+  function fact(label, value) {
+    if (value == null || value === "" || (Array.isArray(value) && !value.length)) return null;
+    return [h("dt", { text: label }), h("dd", {}, Array.isArray(value) ? value.join(", ") : String(value))];
+  }
+
+  function extLink(url, label) {
+    return h("button", { class: "linkish mono", type: "button", title: url, onclick: () => api().open_link(url) }, label || url);
+  }
+
+  function ageText(info) {
+    if (info.age_years == null || info.age_years === "") return info.registered || "unknown";
+    return info.registered + " (" + info.age_years + " yr)";
+  }
+
+  /* ---------- one website's facts ---------- */
+  function siteFacts(info) {
+    const site = info.site || {}, host = info.hosting || {}, cert = info.certificate || {}, dns = info.dns || {};
+    const socials = Object.entries(site.socials || {});
+    const items = [
+      fact("Registrar", info.registrar ? info.registrar + (info.registrar_iana_id ? " (IANA " + info.registrar_iana_id + ")" : "") : ""),
+      fact("Registered", info.registered ? ageText(info) : ""),
+      fact("Last updated", info.updated), fact("Expires", info.expires),
+      fact("Registrant", info.registrant ? info.registrant + (info.registrant_country ? ", " + info.registrant_country : "") : ""),
+      fact("Name servers", info.nameservers), fact("Record source", info.registration_source),
+      fact("IP address", dns.a), fact("Hosted by", host.network ? host.network + (host.country ? " (" + host.country + ")" : "") : ""),
+      fact("Certificate", cert.issuer ? cert.issuer + ", valid to " + cert.valid_to + (cert.trusted === false ? " (NOT TRUSTED)" : "") : ""),
+      fact("First seen online", info.first_archived), fact("Server / software", [info.server, info.powered_by, ...(site.tech || [])].filter(Boolean)),
+      fact("Page title", site.title), fact("Emails on site", site.emails), fact("Phones on site", site.phones),
+      fact("Business / TIN numbers", site.registration_numbers), fact("Places mentioned", site.places),
+      info.registration_error && !info.registrar ? fact("Registration note", info.registration_error) : null,
+      info.site_error ? fact("Website", info.site_error) : null,
+    ].filter(Boolean).flat();
+    const kids = [h("dl", { class: "facts" }, items)];
+    if (socials.length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Social accounts on the site" }),
+      socials.map(([name, url]) => h("div", {}, h("span", { class: "muted", text: name + "  " }), extLink(url)))));
+    return kids;
+  }
+
+  function flagChips(flags) {
+    return (flags || []).length ? h("div", {}, flags.map((f) => h("span", { class: "flag", text: f }))) : null;
+  }
+
+  function aiBlock(ai) {
+    if (!ai) return null;
+    if (!ai.used) return h("p", { class: "muted", text: "Cogni: " + (ai.error || "did not run") });
+    const p = ai.profile || {};
+    const facts = [fact("Business", p.business_name), fact("Legal name", p.legal_name), fact("Operator", p.operator), fact("Sector", p.sector),
+      fact("Location", p.location), fact("Trading since", p.trading_since), fact("Summary", p.description), fact("Website", p.website),
+      fact("Phones", p.phones), fact("Emails", p.emails), fact("Registration numbers", p.registration_numbers),
+      fact("Payment methods", p.payment_methods), fact("Note", p.note)].filter(Boolean).flat();
+    return h("div", {},
+      h("div", { class: "sub-h", text: "Cogni deep dive (" + (ai.visited || []).length + " pages read)" }),
+      facts.length ? h("dl", { class: "facts" }, facts) : h("p", { class: "muted", text: "Cogni found nothing it could back with a page." }),
+      (p.socials || []).map((s) => h("div", {}, h("span", { class: "muted", text: (s.platform || "Page") + "  " }), extLink(s.url))),
+      (ai.evidence || []).map((e) => h("div", { class: "quote" }, e.claim + ": ", "“" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "CHECKED" }))),
+      (ai.unconfirmed || []).map((e) => h("div", { class: "quote" }, e.claim + ": ", "“" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "UNCONFIRMED" }))),
+      ai.answer ? h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni reported" }), h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: ai.answer })) : null);
+  }
+
+  /* ---------- website list ---------- */
+  function bulkRow(row) {
+    const info = row.info || {};
+    const pay = row.payments;
+    return h("details", { class: "site-row" },
+      h("summary", {},
+        h("div", {}, h("strong", { text: info.domain || row.domain }), row.name ? h("div", { class: "muted", text: row.name }) : null),
+        h("span", { class: "hide-sm", text: info.registrar || (info.registration_error ? "No record published" : "—") }),
+        h("span", { class: "hide-sm mono", text: info.registered || "—" }),
+        h("span", { class: "hide-sm", text: info.hosting && info.hosting.country ? info.hosting.country : "—" }),
+        h("span", { class: "muted", text: (info.flags || []).length ? (info.flags.length + (info.flags.length === 1 ? " flag" : " flags")) : "no flags" }),
+        h("span", { class: "chev", text: "›" })),
+      h("div", { class: "site-body" }, flagChips(info.flags), siteFacts(info),
+        pay ? h("div", {}, h("div", { class: "sub-h", text: "Payment check" }),
+          h("dl", { class: "facts" }, [fact("Channel", pay.channel), fact("Methods", pay.methods), fact("Providers", pay.providers)].filter(Boolean).flat())) : null,
+        row.payments_error ? h("p", { class: "muted", text: "Payment check: " + row.payments_error }) : null,
+        aiBlock(row.profile)));
+  }
+
+  function exportButtons(id) {
+    return h("div", {},
+      h("button", { class: "btn btn-sm", type: "button", onclick: (e) => doExport(id, "xlsx", e.currentTarget) }, "Export Excel"),
+      h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: (e) => doExport(id, "csv", e.currentTarget) }, "Export CSV"));
+  }
+
+  async function doExport(id, fmt, button) {
+    const out = await withBusy(button, "Saving…", () => api().export_batch(id, fmt));
+    if (out.ok) toast("Saved: " + out.path);
+    else if (!out.cancelled) toast(out.error || "Could not save.");
+  }
+
+  function renderBulkResult(batch) {
+    const root = $("#bulk-result");
+    const rows = batch.rows || [];
+    const flagged = rows.filter((r) => (r.info.flags || []).length).length;
+    root.replaceChildren(
+      h("div", { class: "tool-head" },
+        h("div", {}, h("p", { class: "eyebrow mono", text: "WEBSITE LIST" }),
+          h("h2", { text: rows.length + (rows.length === 1 ? " website" : " websites") }),
+          h("p", { class: "muted", text: flagged + " with at least one flag" + (batch.stopped ? " · stopped early" : "") })),
+        exportButtons(batch.id)),
+      h("div", { class: "card hist" }, rows.map(bulkRow)),
+      h("div", { class: "row-actions" }, h("button", { class: "btn btn-ghost", type: "button", onclick: () => { show$(BULK, "#bulk-idle"); loadRecent("bulk"); } }, "Back")));
+    show$(BULK, "#bulk-result");
+  }
+
+  /* ---------- TikTok ---------- */
+  function ttRow(row) {
+    return h("div", { class: "acct" },
+      h("div", { class: "acct-top" }, h("strong", { text: row.name || "@" + row.handle }), extLink(row.url, "@" + row.handle),
+        h("span", { class: "meter " + row.confidence }, h("i", {}, h("b"), h("b"), h("b")), row.confidence),
+        h("span", { class: "muted", text: (row.followers || 0).toLocaleString() + " followers" })),
+      row.bio ? h("div", { class: "acct-bio", text: row.bio }) : null,
+      h("dl", { class: "facts" }, [fact("Phones", row.phones), fact("Emails", row.emails), fact("WhatsApp", (row.whatsapp || []).map((n) => "+" + n)),
+        row.link ? [h("dt", { text: "Link in bio" }), h("dd", {}, extLink(row.link))] : null,
+        fact("Ghana evidence", row.ghana_signals), fact("Business evidence", row.business_signals), fact("Found by", row.queries)].filter(Boolean).flat()),
+      (row.videos || []).length ? h("div", {}, h("span", { class: "muted", text: "Videos: " }), row.videos.slice(0, 3).map((v, i) => [extLink(v.url, "video " + (i + 1)), " "])) : null,
+      row.site ? h("div", {}, h("div", { class: "sub-h", text: "Website in bio" }), flagChips(row.site.flags), siteFacts(row.site)) : null,
+      aiBlock(row.profile_ai));
+  }
+
+  function renderTiktokResult(batch) {
+    const root = $("#tt-result");
+    const rows = batch.rows || [];
+    root.replaceChildren(
+      h("div", { class: "tool-head" },
+        h("div", {}, h("p", { class: "eyebrow mono", text: "TIKTOK" }),
+          h("h2", { text: rows.length + (rows.length === 1 ? " Ghanaian business account" : " Ghanaian business accounts") }),
+          h("p", { class: "muted", text: "Searched " + (batch.queries || []).length + " phrases" + (batch.stopped ? " · stopped early" : "") })),
+        rows.length ? exportButtons(batch.id) : null),
+      (batch.notes || []).length ? h("div", { class: "card tool-card" }, batch.notes.slice(0, 8).map((n) => h("p", { class: "muted", text: n }))) : null,
+      rows.length ? h("div", { class: "card hist" }, rows.map(ttRow)) : null,
+      h("div", { class: "row-actions" }, h("button", { class: "btn btn-ghost", type: "button", onclick: () => { show$(TT, "#tt-idle"); loadRecent("tiktok"); } }, "Back")));
+    show$(TT, "#tt-result");
+  }
+
+  /* ---------- recent lists ---------- */
+  async function loadRecent(kind) {
+    const box = kind === "bulk" ? $("#bulk-recent") : $("#tt-recent");
+    const list = await api().batches(kind);
+    box.replaceChildren();
+    if (!list.length) { box.append(h("p", { class: "muted", text: "Nothing yet." })); return; }
+    box.append(h("div", { class: "card hist" }, list.map((b) => h("div", { class: "hist-row" },
+      h("div", {}, h("div", { class: "hist-name", text: b.title }), h("div", { class: "hist-site mono", text: b.count + (kind === "bulk" ? " websites" : " accounts") })),
+      h("span", {}), h("span", {}), h("span", { class: "hist-date", text: formatDate(b.created) }),
+      h("div", { class: "hist-actions" },
+        h("button", { class: "btn btn-sm", type: "button", onclick: async () => {
+          const batch = await api().get_batch(b.id);
+          if (!batch) { toast("That list is no longer available."); return; }
+          kind === "bulk" ? renderBulkResult(batch) : renderTiktokResult(batch);
+        } }, "Open"),
+        h("button", { class: "btn btn-sm btn-ghost btn-danger", type: "button", onclick: async () => {
+          if (!confirm("Delete this saved list?")) return;
+          await api().delete_batch(b.id); loadRecent(kind);
+        } }, "Delete"))))));
+  }
+
+  /* ---------- wiring ---------- */
+  function addLive(box, row, label) {
+    const el = $(box);
+    el.prepend(h("div", { class: "live-row" }, h("span", { class: "mono", text: label }), h("span", { class: "muted", text: row })));
+    while (el.children.length > 60) el.lastChild.remove();
+  }
+
+  function progressTo(prefix, event) {
+    if (event.percent != null) $(prefix + "-bar").style.transform = "scaleX(" + Math.max(0.02, event.percent / 100) + ")";
+    $(prefix + "-note").textContent = event.message || "";
+  }
+
+  window.TS.onBulk = (event) => {
+    progressTo("#bulk", event);
+    if (event.phase === "facts" && event.row) {
+      const info = event.row.info;
+      addLive("#bulk-live", (info.registrar || "no registrar record") + (info.registered ? " · " + info.registered : ""), info.domain || event.row.domain);
+    }
+  };
+  window.TS.onBulkDone = async (info) => {
+    const batch = await api().get_batch(info.id);
+    renderBulkResult(batch);
+    toast(info.stopped ? "Stopped. What was done is saved." : "Done. " + info.count + " websites checked.");
+  };
+  window.TS.onBulkError = (info) => { toast("Something went wrong: " + info.message); show$(BULK, "#bulk-idle"); };
+  window.TS.onTiktok = (event) => {
+    progressTo("#tt", event);
+    if (event.row) addLive("#tt-live", event.row.confidence + " · " + (event.row.name || ""), "@" + event.row.handle);
+  };
+  window.TS.onTiktokDone = async (info) => {
+    const batch = await api().get_batch(info.id);
+    renderTiktokResult(batch);
+    toast(info.stopped ? "Stopped. What was found is saved." : "Done. " + info.count + " accounts kept.");
+  };
+  window.TS.onTiktokError = (info) => { toast("Something went wrong: " + info.message); show$(TT, "#tt-idle"); };
+
+  let picked = null;
+  function wire() {
+    $("#bulk-pick").addEventListener("click", async (e) => {
+      const out = await withBusy(e.currentTarget, "Reading…", () => api().pick_sites_file());
+      if (!out.ok) { if (!out.cancelled) toast(out.error || "Could not read that file."); return; }
+      picked = out;
+      $("#bulk-file").textContent = out.file;
+      const box = $("#bulk-preview");
+      box.hidden = false;
+      box.replaceChildren(h("div", {}, h("b", { text: out.count + " websites" }), " found in " + out.rows_read + " rows" + (out.skipped ? " (" + out.skipped + " rows had no website)" : "") + ". First few: " +
+        out.preview.map((p) => p.domain).join(", ") + (out.count > out.preview.length ? "…" : "")));
+      $("#bulk-go").disabled = false;
+    });
+    $("#bulk-go").addEventListener("click", async () => {
+      const out = await api().bulk_start({ payments: $("#bulk-payments").checked, cogni: $("#bulk-cogni").checked, title: picked ? picked.file : "Website list" });
+      if (!out.ok) { toast(out.error); return; }
+      $("#bulk-title").textContent = picked.count + " websites";
+      $("#bulk-live").replaceChildren();
+      $("#bulk-bar").style.transform = "scaleX(0.02)";
+      $("#bulk-note").textContent = "Starting…";
+      show$(BULK, "#bulk-running");
+    });
+    $("#bulk-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
+    $("#tt-go").addEventListener("click", async () => {
+      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), cogni: $("#tt-cogni").checked });
+      if (!out.ok) { toast(out.error); return; }
+      $("#tt-live").replaceChildren();
+      $("#tt-bar").style.transform = "scaleX(0.02)";
+      $("#tt-note").textContent = "Opening TikTok…";
+      show$(TT, "#tt-running");
+    });
+    $("#tt-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
+  }
+
+  async function show(name) {
+    if (name === "bulk") loadRecent("bulk");
+    if (name === "tiktok") {
+      if (!$("#tt-queries").value) $("#tt-queries").value = (await api().tiktok_default_queries()).join("\n");
+      loadRecent("tiktok");
+    }
+  }
+
+  if (window.pywebview && window.pywebview.api) wire();
+  else window.addEventListener("pywebviewready", wire);
+  return { show };
+})();
