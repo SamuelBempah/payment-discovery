@@ -34,9 +34,14 @@ TECH = {
 }
 GH_PHONE = re.compile(r"(?<!\d)(?:\+?233[\s-]?|0)(?:2[0-9]|5[0-9])[\s-]?\d{3}[\s-]?\d{4}(?!\d)")
 EMAIL = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
-REG_NO = re.compile(r"\b(?:TIN|Tax(?:payer)? (?:ID|No\.?|Number)|Company (?:Reg(?:istration)?\.? ?(?:No\.?|Number)|No\.?)|"
-                    r"Reg(?:istration)?\.? ?(?:No\.?|Number)|Business Reg(?:istration)?\.? ?(?:No\.?|Number)|RGD|VAT(?: Reg)?(?: No\.?)?)"
-                    r"[\s:#.-]*([A-Z0-9][A-Z0-9/-]{5,20})", re.IGNORECASE)
+REG_LABEL = re.compile(
+    r"\b(?:TIN|T\.I\.N\.?|Tax(?:payer)?\s*(?:ID|Identification|No\.?|Number)|Company\s*(?:Reg(?:istration)?\.?\s*)?(?:No\.?|Number|Nr)|"
+    r"(?:Business|Company|Registration|Reg\.?|Registered)\s*(?:Reg(?:istration)?\.?\s*)?(?:No\.?|Number|Nr|ID|#)|"
+    r"Registered\s*(?:in\s*Ghana\s*)?(?:under|as)?\s*(?:No\.?|Number)|RGD\s*(?:No\.?|Number)?|ORC\s*(?:No\.?|Number)?|VAT\s*(?:Reg(?:istration)?\.?\s*)?(?:No\.?|Number|ID)?|"
+    r"Ghana\s*Card)\s*[:#.\-\u2013]*\s*([A-Z]{0,4}[-/ ]?[0-9][A-Z0-9/\-]{4,22})", re.IGNORECASE)
+# shapes that are a registration or tax number on their own (Ghana TIN: C/P/G + 10 digits; Registrar General: BN/CS/CA/GL + digits)
+REG_SHAPE = re.compile(r"(?<![A-Za-z0-9])((?:[CPGV]\d{10})|(?:(?:BN|CS|CA|GL|CG)[-/ ]?\d{6,12})|(?:GHA-\d{9}-\d))(?![A-Za-z0-9])")
+JSON_LD_IDS = re.compile(r'"(?:taxID|vatID|leiCode|duns|identifier)"\s*:\s*"([^"]{5,30})"', re.IGNORECASE)
 GH_PLACES = ("accra", "kumasi", "tema", "takoradi", "tamale", "cape coast", "sunyani", "ho,", "koforidua", "madina",
              "osu", "east legon", "spintex", "adenta", "dansoman", "kasoa", "labadi", "airport", "ghana")
 
@@ -355,7 +360,8 @@ def site_profile(html, base_url):
     lowered = (html or "").lower()
     tech = [name for name, marks in TECH.items() if any(m in lowered for m in marks)]
     generator = soup.find("meta", attrs={"name": re.compile("^generator$", re.I)})
-    numbers = sorted({m.strip(" .:-") for m in REG_NO.findall(text)})
+    numbers = {m.strip(" .:-/") for m in REG_LABEL.findall(text)} | set(REG_SHAPE.findall(text)) | set(JSON_LD_IDS.findall(html or ""))
+    numbers = sorted(n for n in numbers if sum(c.isdigit() for c in n) >= 4 and not re.fullmatch(r"(?:19|20)\d{2}", n))
     low_text = text.lower()
     places = [p.strip(" ,").title() for p in GH_PLACES if p in low_text and p != "ghana"]
     title = soup.title.get_text(strip=True) if soup.title else ""
@@ -363,7 +369,9 @@ def site_profile(html, base_url):
     meta = soup.find("meta", attrs={"name": re.compile("^description$", re.I)})
     if meta and meta.get("content"):
         description = meta["content"].strip()
-    return {"readable": len(text) >= 200, "excerpt": text[:1200], "title": title[:140], "description": description[:240], "emails": sorted(emails)[:6], "phones": sorted(phones)[:6],
+    footer = soup.find("footer")
+    footer_text = " ".join(footer.get_text(" ", strip=True).split()) if footer else ""
+    return {"readable": len(text) >= 200, "footer": footer_text[:400], "excerpt": text[:1200], "title": title[:140], "description": description[:240], "emails": sorted(emails)[:6], "phones": sorted(phones)[:6],
             "socials": socials, "tech": tech + ([generator["content"][:40]] if generator and generator.get("content") else []),
             "registration_numbers": numbers[:5], "places": sorted(set(places))[:6],
             "mentions_ghana": "ghana" in low_text or "+233" in low_text or "gh₵" in low_text or "ghs" in low_text}
@@ -391,7 +399,8 @@ def front_page(domain, use_browser=True):
     return "", "", {}, last
 
 
-CONTACT_WORDS = ("contact", "about", "reach", "support", "help", "team", "location", "find-us", "store", "privacy", "terms")
+CONTACT_WORDS = ("contact", "about", "reach", "support", "help", "team", "location", "find-us", "store", "privacy", "terms", "legal",
+                 "imprint", "company", "registration", "policy", "policies", "who-we-are", "our-story")
 
 
 def merge_profiles(base, extra):
@@ -405,7 +414,7 @@ def merge_profiles(base, extra):
     return base
 
 
-def extra_pages(html, base_url, use_browser=True, limit=3):
+def extra_pages(html, base_url, use_browser=True, limit=6):
     """Contact, about and similar pages linked from the home page: where phones, emails and numbers usually are."""
     out = []
     for url, text in find_links(html, base_url).items():

@@ -152,3 +152,13 @@ def test_unreadable_site_is_not_reported_as_having_no_contacts():
     info = {"domain": "x.com", "site": {"readable": False, "emails": [], "phones": []}}
     flags = domaininfo.flags_for(info)
     assert any("could not be read" in f for f in flags) and not any("No contact" in f for f in flags)
+
+
+def test_registration_numbers_in_footers_and_structured_data_are_found():
+    html = ('<html><body><p>Welcome</p><footer>© 2026 Kofi Ltd. Registered in Ghana. Business Registration No: CS123456789 | '
+            'TIN C0012345678 | Company Reg. Number BN-98765432</footer>'
+            '<script type="application/ld+json">{"@type":"Organization","taxID":"P0001234567"}</script></body></html>')
+    numbers = domaininfo.site_profile(html, "https://x.com.gh/")["registration_numbers"]
+    for want in ("CS123456789", "C0012345678", "P0001234567"):
+        assert want in numbers, numbers
+    assert not any(n in ("2026",) for n in numbers)

@@ -614,7 +614,7 @@ def build_profile_prompt(subject, known):
         f"Subject: {subject}\nWhat an automatic check already found: {known}\n\n"
         "Look for: the trading name and the legal or registered name, who owns or runs it (only if the business itself publishes it), "
         "what it sells, its town or address in Ghana, phone numbers and emails it publishes, its website, its other social media pages, "
-        "any business registration number or TIN it publishes, how it takes payment (MoMo, cards, cash on delivery), and how long it has "
+        "any business registration number or TIN it publishes (look in the footer, About, Terms and Privacy pages, and search the name with 'Registrar General' or 'ORC Ghana' or 'TIN'), how it takes payment (MoMo, cards, cash on delivery), and how long it has "
         "been trading (first posts, reviews, news).\n"
         "How: use web_search and read_page. Start with the subject's own pages, then search its name with words like Ghana, Accra, shop, "
         "contact; check its Facebook, Instagram, TikTok, WhatsApp business and Google Maps or directory listings, reviews and news.\n"
