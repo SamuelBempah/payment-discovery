@@ -178,3 +178,11 @@ def test_goto_retries_then_explains_a_network_block():
     assert tiktok.goto_with_retry(flaky, "https://www.tiktok.com/") is None and flaky.calls == 2
     blocked = Page(9, "net::ERR_NAME_NOT_RESOLVED at https://www.tiktok.com/")
     assert "could not be reached" in tiktok.goto_with_retry(blocked, "https://www.tiktok.com/") and blocked.calls == 3
+
+
+def test_bot_check_pages_are_recognised_not_mistaken_for_empty_sites():
+    assert domaininfo.looks_like_challenge("<html><body>Vercel Security Checkpoint. We're verifying your browser</body></html>")
+    assert domaininfo.looks_like_challenge("<html></html>", {"x-vercel-mitigated": "challenge"})
+    assert not domaininfo.looks_like_challenge("<html><body>" + "Welcome to our shop. " * 60 + "</body></html>")
+    info = {"domain": "x.com", "challenge": True, "site": {"readable": False}}
+    assert any("bot check" in f for f in domaininfo.flags_for(info))

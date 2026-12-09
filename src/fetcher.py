@@ -84,7 +84,15 @@ def fetch_with_browser(url, timeout=30):
             browser = launch_browser(playwright)
             page = browser.new_page()
             response = page.goto(url, timeout=timeout * 1000, wait_until="load")
-            page.wait_for_timeout(3000)
+            try:  # single-page sites draw their content after the first load: let the network settle, then scroll once
+                page.wait_for_load_state("networkidle", timeout=9000)
+            except Exception:
+                pass
+            try:
+                page.mouse.wheel(0, 4000)
+            except Exception:
+                pass
+            page.wait_for_timeout(2500)
             status = response.status if response else 0
             html = page.content()
             final_url = page.url

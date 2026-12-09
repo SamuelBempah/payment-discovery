@@ -150,12 +150,12 @@ def _needs_person(text):
     return any(w in low for w in CHECK_WORDS)
 
 
-def _open_context(playwright, profile_dir):
+def _open_context(playwright, profile_dir, headless=True):
     last = None
     for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
         try:
             return playwright.chromium.launch_persistent_context(
-                profile_dir, headless=False, viewport={"width": 1280, "height": 900}, locale="en-GH", **options)
+                profile_dir, headless=headless, viewport={"width": 1280, "height": 900}, locale="en-GH", **options)
         except Exception as error:
             last = error
     raise last
@@ -205,7 +205,7 @@ ANCHORS_JS = """() => [...document.querySelectorAll('a[href*="/@"]')].map(a => {
 
 
 def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop=None, data_dir_path=".",
-            lookup_site=None, profile_ai=None):
+            lookup_site=None, profile_ai=None, show_window=False):
     """Run the whole TikTok pass. progress(event) gets {"message","percent","row"?}. Returns a batch dict."""
     from datetime import datetime, timezone
     from playwright.sync_api import sync_playwright
@@ -221,15 +221,38 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
         emit({"message": message, "percent": percent, "row": row})
 
     with sync_playwright() as playwright:
-        context = _open_context(playwright, os.path.join(data_dir_path, "tiktok-profile"))
-        try:
-            page = context.new_page()  # the browser's own first tab keeps redirecting while it starts up
-            for other in list(context.pages):
-                if other is not page:
+        profile_dir = os.path.join(data_dir_path, "tiktok-profile")
+        holder = {"context": None, "page": None, "hidden": not show_window}
+
+        def open_browser(hidden):
+            if holder["context"] is not None:
+                try:
+                    holder["context"].close()
+                except Exception:
+                    pass
+            holder["context"] = _open_context(playwright, profile_dir, headless=hidden)
+            holder["hidden"] = hidden
+            page_ = holder["context"].new_page()  # the browser's own first tab keeps redirecting while it starts up
+            for other in list(holder["context"].pages):
+                if other is not page_:
                     try:
                         other.close()
                     except Exception:
                         pass
+            holder["page"] = page_
+            return page_
+
+        def show_window_for_person(url):
+            """TikTok wants a person (check or login): reopen the same browser profile visibly, once."""
+            say("TikTok needs a person (a check or login). Opening its window so you can complete it.")
+            page_ = open_browser(False)
+            goto_with_retry(page_, url)
+            page_.wait_for_timeout(3000)
+            return page_
+
+        page = open_browser(holder["hidden"])
+        context = holder["context"]
+        try:
             for number, query in enumerate(queries, start=1):
                 if stopped():
                     break
@@ -243,6 +266,8 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                     continue
                 page.wait_for_timeout(3500)
                 has_results = lambda p: p.locator('a[href*="/@"]').count() > 0  # noqa: E731
+                if not has_results(page) and holder["hidden"]:
+                    page = show_window_for_person(url)
                 if not has_results(page) and not _wait_for(page, has_results, say, stopped):
                     notes.append(f"TikTok showed no results for '{query}' (a security check, a login wall, or nothing posted).")
                     continue
@@ -294,7 +319,10 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                 rows.append(row)
                 say(f"Kept @{handle}", None, row)
         finally:
-            context.close()
+            try:
+                holder["context"].close()
+            except Exception:
+                pass
 
     deep = [r for r in rows if not stopped()]
     for number, row in enumerate(deep, start=1):

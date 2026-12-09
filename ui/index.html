@@ -158,7 +158,7 @@
       <div id="tt-idle" class="stage wide">
         <p class="eyebrow mono">TIKTOK</p>
         <h2>Find Ghanaian businesses advertising on TikTok</h2>
-        <p class="lede">TillScout opens TikTok in its own window, searches for Ghanaian businesses, reads each public profile (name, bio, link in bio, phone numbers) and keeps the accounts that look like a Ghanaian business. A website in the bio gets the full domain check. Cogni can dig deeper on each account.</p>
+        <p class="lede">TillScout opens TikTok in a hidden browser, searches for Ghanaian businesses, reads each public profile (name, bio, link in bio, phone numbers) and keeps the accounts that look like a Ghanaian business. A website in the bio gets the full domain check. Cogni can dig deeper on each account.</p>
         <div class="card tool-card">
           <label class="tool-label" for="tt-queries">What to search for (one per line)</label>
           <textarea id="tt-queries" class="input" rows="6" spellcheck="false"></textarea>
@@ -167,15 +167,16 @@
             <select id="tt-max" class="input input-sm"><option>20</option><option selected>40</option><option>80</option><option>150</option></select>
           </div>
           <label class="check"><input id="tt-cogni" type="checkbox"><span>Cogni deep dive on every account kept <em class="muted">(much slower, needs Cogni connected in Settings)</em></span></label>
-          <p class="fine">A TikTok window will open and TillScout works through it slowly, like a person. If TikTok shows a security check or asks you to log in, complete it in that window and TillScout carries on; it never tries to get around one. TikTok's terms limit automated collection, so use this for official, public-interest review and keep the searches modest.</p>
-          <div class="row-actions"><button id="tt-go" class="btn btn-signal" type="button">Open TikTok and start</button></div>
+          <label class="check"><input id="tt-show" type="checkbox"><span>Show the TikTok window while it works <em class="muted">(off: it runs hidden, and the window only appears if TikTok needs you to complete a check or log in)</em></span></label>
+          <p class="fine">TillScout works through TikTok slowly, like a person. If TikTok shows a security check or asks you to log in, the window opens so you can complete it, and TillScout carries on; it never tries to get around one. TikTok's terms limit automated collection, so use this for official, public-interest review and keep the searches modest.</p>
+          <div class="row-actions"><button id="tt-go" class="btn btn-signal" type="button">Start</button></div>
         </div>
         <h3 class="tool-h">Previous TikTok runs</h3>
         <div id="tt-recent"></div>
       </div>
       <div id="tt-running" class="stage wide" hidden>
         <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>SEARCHING TIKTOK</p>
-        <h2>Working in the TikTok window…</h2>
+        <h2>Searching TikTok…</h2>
         <div class="bar"><div class="bar-fill" id="tt-bar"></div></div>
         <p class="muted mono" id="tt-note"></p>
         <div id="tt-live" class="tool-live"></div>

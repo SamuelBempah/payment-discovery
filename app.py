@@ -252,7 +252,7 @@ class Api:
                 queries, max_profiles=int(options.get("max_profiles") or 40),
                 progress=lambda event: self._push("onTiktok", event), should_stop=self._stop.is_set,
                 data_dir_path=data_dir(), lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"]),
-                profile_ai=profile_ai if use_ai else None)
+                profile_ai=profile_ai if use_ai else None, show_window=bool(options.get("show_window")))
             batch["id"] = storage.save_batch(batch)
             self._push("onTiktokDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"], "notes": batch["notes"]})
         except Exception as error:

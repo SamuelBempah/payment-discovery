@@ -392,7 +392,13 @@ def front_page(domain, use_browser=True):
                     rendered = get_page(final, use_browser=True)
                     if rendered.get("ok") and not looks_empty(rendered["html"]):
                         html = rendered["html"]
-                return html, final, dict(response.headers), ""
+                return html, final, dict(response.headers), ("challenge" if looks_like_challenge(html, response.headers) else "")
+            if use_browser and response.status_code in (401, 403, 429, 503):
+                rendered = get_page(str(response.url), use_browser=True)  # a real browser is often let in where a script is not
+                if rendered.get("ok"):
+                    return rendered["html"], rendered["url"], dict(response.headers), ("challenge" if looks_like_challenge(rendered["html"]) else "")
+                if response.headers.get("x-vercel-mitigated") or looks_like_challenge(response.text, response.headers):
+                    return "", str(response.url), dict(response.headers), "challenge"
             last = f"HTTP status {response.status_code}"
         except Exception as error:
             last = f"Could not connect ({str(error)[:60]})"
@@ -431,6 +437,18 @@ def extra_pages(html, base_url, use_browser=True, limit=6):
     return pages
 
 
+CHALLENGE_MARKERS = ("verifying your browser", "vercel security checkpoint", "just a moment", "checking your browser",
+                     "attention required", "enable javascript and cookies", "are you a robot", "ddos protection by", "access denied")
+
+
+def looks_like_challenge(html, headers=None):
+    """A bot-check page instead of the real site. TillScout reports it; it never tries to get past one."""
+    if (headers or {}).get("x-vercel-mitigated"):
+        return True
+    low = " ".join(BeautifulSoup(html or "", "lxml").get_text(" ", strip=True).split()).lower()
+    return len(low) < 600 and any(m in low for m in CHALLENGE_MARKERS)
+
+
 def flags_for(info):
     """Short plain-language things an officer may want to look at. Hints, not findings."""
     flags = []
@@ -459,7 +477,9 @@ def flags_for(info):
     if info.get("site_error"):
         flags.append("Website could not be read")
     site = info.get("site") or {}
-    if site and not site.get("readable"):
+    if info.get("challenge"):
+        flags.append("The website shows a bot check, so its pages cannot be read automatically")
+    elif site and not site.get("readable"):
         flags.append("Website text could not be read (it may need a browser or be mostly images)")
     elif site and not (site.get("emails") or site.get("phones")):
         flags.append("No contact email or phone found on the pages read")
@@ -514,7 +534,8 @@ def lookup(text, progress=None, wayback=True, use_browser=True):
 
     emit(f"{domain}: reading the home page")
     html, final_url, headers, site_error = front_page(domain, use_browser) if info["resolves"] else ("", "", {}, "The domain does not resolve")
-    info["site_error"] = site_error
+    info["challenge"] = site_error == "challenge"
+    info["site_error"] = "" if info["challenge"] else site_error
     info["final_url"] = final_url
     info["server"] = headers.get("server", "")[:60]
     info["powered_by"] = headers.get("x-powered-by", "")[:60]

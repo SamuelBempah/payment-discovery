@@ -223,7 +223,7 @@ window.Tools = (() => {
     });
     $("#bulk-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
     $("#tt-go").addEventListener("click", async () => {
-      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), cogni: $("#tt-cogni").checked });
+      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), cogni: $("#tt-cogni").checked, show_window: $("#tt-show").checked });
       if (!out.ok) { toast(out.error); return; }
       $("#tt-live").replaceChildren();
       $("#tt-bar").style.transform = "scaleX(0.02)";

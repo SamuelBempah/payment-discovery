@@ -628,7 +628,7 @@ def build_profile_prompt(subject, known):
         '{"business_name":"","legal_name":"","operator":"","sector":"","location":"","description":"one short sentence","website":"",'
         '"phones":[""],"emails":[""],"socials":[{"platform":"","url":""}],"registration_numbers":[""],'
         '"payment_methods":[""],"trading_since":"","evidence":[{"claim":"","quote":"","page":""}],"note":"one short sentence"}\n'
-        "Every claim in evidence needs a quote copied exactly from the page (12 to 200 characters) and the page's full address."
+        "Never use TillScout's own summary above as a quote or evidence: evidence must come from a page you read. Every claim in evidence needs a quote copied exactly from the page (12 to 200 characters) and the page's full address."
     )
 
 
