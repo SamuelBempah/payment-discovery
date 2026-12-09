@@ -130,7 +130,7 @@ window.Tools = (() => {
   function renderTiktokResult(batch) {
     const root = $("#tt-result");
     const rows = batch.rows || [];
-    root.replaceChildren(
+    root.replaceChildren(...[
       h("div", { class: "tool-head" },
         h("div", {}, h("p", { class: "eyebrow mono", text: "TIKTOK" }),
           h("h2", { text: rows.length + (rows.length === 1 ? " Ghanaian business account" : " Ghanaian business accounts") }),
@@ -138,7 +138,7 @@ window.Tools = (() => {
         rows.length ? exportButtons(batch.id) : null),
       (batch.notes || []).length ? h("div", { class: "card tool-card" }, batch.notes.slice(0, 8).map((n) => h("p", { class: "muted", text: n }))) : null,
       rows.length ? h("div", { class: "card hist" }, rows.map(ttRow)) : null,
-      h("div", { class: "row-actions" }, h("button", { class: "btn btn-ghost", type: "button", onclick: () => { show$(TT, "#tt-idle"); loadRecent("tiktok"); } }, "Back")));
+      h("div", { class: "row-actions" }, h("button", { class: "btn btn-ghost", type: "button", onclick: () => { show$(TT, "#tt-idle"); loadRecent("tiktok"); } }, "Back"))].filter(Boolean));
     show$(TT, "#tt-result");
   }
 

@@ -162,3 +162,19 @@ def test_registration_numbers_in_footers_and_structured_data_are_found():
     for want in ("CS123456789", "C0012345678", "P0001234567"):
         assert want in numbers, numbers
     assert not any(n in ("2026",) for n in numbers)
+
+
+def test_goto_retries_then_explains_a_network_block():
+    class Page:
+        def __init__(self, fail_times, message):
+            self.calls, self.fail, self.message = 0, fail_times, message
+        def goto(self, url, **kw):
+            self.calls += 1
+            if self.calls <= self.fail:
+                raise Exception(self.message)
+        def wait_for_timeout(self, ms):
+            pass
+    flaky = Page(1, "Navigation to x is interrupted by another navigation")
+    assert tiktok.goto_with_retry(flaky, "https://www.tiktok.com/") is None and flaky.calls == 2
+    blocked = Page(9, "net::ERR_NAME_NOT_RESOLVED at https://www.tiktok.com/")
+    assert "could not be reached" in tiktok.goto_with_retry(blocked, "https://www.tiktok.com/") and blocked.calls == 3

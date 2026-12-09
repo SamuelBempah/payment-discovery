@@ -161,6 +161,22 @@ def _open_context(playwright, profile_dir):
     raise last
 
 
+def goto_with_retry(page, url, tries=3, timeout=45000):
+    """Open a page. A freshly started browser often redirects its first tab, which interrupts the first navigation,
+    and a name lookup can fail once on a busy network, so try again a couple of times before giving up."""
+    last = None
+    for attempt in range(tries):
+        try:
+            page.goto(url, wait_until="domcontentloaded", timeout=timeout)
+            return None
+        except Exception as error:
+            last = str(error)
+            page.wait_for_timeout(2000 + 1500 * attempt)
+    if "ERR_NAME_NOT_RESOLVED" in (last or "") or "ERR_INTERNET_DISCONNECTED" in (last or "") or "ERR_PROXY" in (last or ""):
+        return "TikTok could not be reached from this computer. Check the internet connection, VPN or proxy, and that tiktok.com is not blocked on this network."
+    return (last or "unknown error").splitlines()[0][:160]
+
+
 def _wait_for(page, ready, progress, should_stop, seconds=150):
     """Wait while the officer completes a security check or login in the open window. Never interacts with it."""
     end = time.time() + seconds
@@ -207,16 +223,23 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
     with sync_playwright() as playwright:
         context = _open_context(playwright, os.path.join(data_dir_path, "tiktok-profile"))
         try:
-            page = context.pages[0] if context.pages else context.new_page()
+            page = context.new_page()  # the browser's own first tab keeps redirecting while it starts up
+            for other in list(context.pages):
+                if other is not page:
+                    try:
+                        other.close()
+                    except Exception:
+                        pass
             for number, query in enumerate(queries, start=1):
                 if stopped():
                     break
                 say(f"Searching TikTok: {query}", int(25 * (number - 1) / max(len(queries), 1)))
                 url = "https://www.tiktok.com/search/video?q=" + quote(query)
-                try:
-                    page.goto(url, wait_until="domcontentloaded", timeout=45000)
-                except Exception as error:
-                    notes.append(f"Could not open the search for '{query}': {str(error)[:80]}")
+                problem = goto_with_retry(page, url)
+                if problem:
+                    notes.append(problem if "could not be reached" in problem else f"Could not open the search for '{query}': {problem}")
+                    if "could not be reached" in problem:
+                        break  # the same problem would repeat for every search
                     continue
                 page.wait_for_timeout(3500)
                 has_results = lambda p: p.locator('a[href*="/@"]').count() > 0  # noqa: E731
@@ -247,7 +270,10 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                 say(f"Reading @{handle}", 25 + int(45 * number / max(len(handles), 1)))
                 profile = {}
                 try:
-                    page.goto(f"https://www.tiktok.com/@{handle}", wait_until="domcontentloaded", timeout=45000)
+                    problem = goto_with_retry(page, f"https://www.tiktok.com/@{handle}", tries=2)
+                    if problem:
+                        notes.append(f"@{handle}: {problem}")
+                        continue
                     page.wait_for_timeout(2500)
                     profile = parse_profile_html(page.content())
                     if not profile:
@@ -290,6 +316,7 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
             say(f"Finished @{row['handle']}", None, row)
     outcome["count"] = len(rows)
     outcome["stopped"] = stopped()
+    notes[:] = list(dict.fromkeys(notes))  # the same message once, not once per search
     if not rows and not notes:
         notes.append("No Ghanaian business accounts were found for these searches.")
     return outcome
