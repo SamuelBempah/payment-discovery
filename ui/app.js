@@ -536,6 +536,7 @@ async function loadSettings() {
   $("#set-browser").checked = settings.use_browser;
   $("#set-autoupdate").checked = settings.auto_update;
   $("#set-ai").checked = settings.ai_review !== false;
+  $("#set-ai-images").checked = settings.ai_images !== false;
   $("#set-ai-min").value = settings.ai_minutes || 8;
   $("#set-ai-min-val").textContent = (settings.ai_minutes || 8) + " min";
   refreshAi();
@@ -554,6 +555,7 @@ function queueSave() {
       use_browser: $("#set-browser").checked,
       auto_update: $("#set-autoupdate").checked,
       ai_review: $("#set-ai").checked,
+      ai_images: $("#set-ai-images").checked,
       ai_minutes: Number($("#set-ai-min").value),
     });
     showSaveStatus("saved");
@@ -673,6 +675,7 @@ function wire() {
   $("#set-browser").addEventListener("change", queueSave);
   $("#set-autoupdate").addEventListener("change", queueSave);
   $("#set-ai").addEventListener("change", queueSave);
+  $("#set-ai-images").addEventListener("change", queueSave);
   $("#set-ai-min").addEventListener("input", queueSave);
   $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
   $("#ai-disconnect").addEventListener("click", async () => { await api().cogni_disconnect(); refreshAi(); });

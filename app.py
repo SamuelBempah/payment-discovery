@@ -97,6 +97,7 @@ class Api:
                 use_browser=settings["use_browser"],
                 ai=(lambda *a, **k: cogni.deep_review(*a, minutes=settings["ai_minutes"], **k))
                 if settings.get("ai_review") and cogni.status()["connected"] else None,
+                see=self._see(settings),
             )
             result["id"] = storage.save_run(result)
             self._push("onDone", result)
@@ -171,6 +172,10 @@ class Api:
     def _cogni_ready(self, settings):
         return bool(settings.get("ai_review") and cogni.status()["connected"])
 
+    def _see(self, settings):
+        """The picture reader (Cogni's image model) when Cogni is connected and picture reading is on."""
+        return cogni.see if self._cogni_ready(settings) and settings.get("ai_images", True) else None
+
     def pick_sites_file(self):
         chosen = self._dialog("OPEN", file_types=("Website lists (*.xlsx;*.xlsm;*.csv;*.txt)", "All files (*.*)"))
         if not chosen:
@@ -217,7 +222,7 @@ class Api:
                 name, url, should_stop=self._stop.is_set, max_pages=min(settings["max_pages"], 10), use_browser=False, ai=None)
         try:
             batch = bulk.run_bulk(
-                sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True, "use_browser": settings["use_browser"],
+                sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True, "use_browser": settings["use_browser"], "see": self._see(settings),
                         "title": str(options.get("title") or "Website list")[:80]},
                 progress=lambda event: self._push("onBulk", event), should_stop=self._stop.is_set,
                 investigate=investigate, profile=profile if use_ai else None)
@@ -251,8 +256,8 @@ class Api:
             batch = tiktok.collect(
                 queries, max_profiles=int(options.get("max_profiles") or 40),
                 progress=lambda event: self._push("onTiktok", event), should_stop=self._stop.is_set,
-                data_dir_path=data_dir(), lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"]),
-                profile_ai=profile_ai if use_ai else None, show_window=bool(options.get("show_window")))
+                data_dir_path=data_dir(), lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"], see=self._see(settings)),
+                profile_ai=profile_ai if use_ai else None, show_window=bool(options.get("show_window")), see=self._see(settings))
             batch["id"] = storage.save_batch(batch)
             self._push("onTiktokDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"], "notes": batch["notes"]})
         except Exception as error:
@@ -419,6 +424,7 @@ def selftest(report_path):
         import dns.resolver  # noqa: F401
         assert domaininfo.registered_domain("https://shop.example.com.gh/x") == "example.com.gh"
         assert tiktok.ghana_signals("Accra delivery")
+        from src import vision  # noqa: F401
 
     check("domain lookup and TikTok modules", new_modules)
     check("app icon bundled", icon_file)

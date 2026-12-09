@@ -102,7 +102,7 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
             return
         site = sites[index]
         info = lookup(site["input"] or site["domain"], progress=None, wayback=options.get("wayback", True),
-                      use_browser=options.get("use_browser", True))
+                      use_browser=options.get("use_browser", True), see=options.get("see"))
         row = {"name": site["name"], "input": site["input"], "domain": site["domain"], "info": info,
                "payments": None, "profile": None}
         rows[index] = row

@@ -145,6 +145,12 @@ def judge(handle, profile, seen_text):
             "confidence": confidence, "keep": bool(ghana) and bool(business)}
 
 
+PROFILE_INSTRUCTION = (
+    "This is a screenshot of a public TikTok profile page. Write down exactly the text you can read in the bio and in the video cover "
+    "pictures: phone and WhatsApp numbers, emails, addresses, shop or business names, prices and any way of paying that is named "
+    "(MoMo, cash on delivery, bank transfer, cards). Do not guess anything that is not visible.")
+
+
 def _needs_person(text):
     low = (text or "").lower()
     return any(w in low for w in CHECK_WORDS)
@@ -205,7 +211,7 @@ ANCHORS_JS = """() => [...document.querySelectorAll('a[href*="/@"]')].map(a => {
 
 
 def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop=None, data_dir_path=".",
-            lookup_site=None, profile_ai=None, show_window=False):
+            lookup_site=None, profile_ai=None, show_window=False, see=None):
     """Run the whole TikTok pass. progress(event) gets {"message","percent","row"?}. Returns a batch dict."""
     from datetime import datetime, timezone
     from playwright.sync_api import sync_playwright
@@ -311,11 +317,18 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                 verdict = judge(handle, profile, seen[handle]["text"])
                 if not verdict["keep"]:
                     continue
-                contacts = contacts_from(f"{profile.get('bio', '')} {seen[handle]['text']}", profile.get("link", ""))
+                image_text = ""
+                if see:  # cover pictures and banners often carry the phone number the bio leaves out
+                    try:
+                        say(f"Cogni is reading the pictures on @{handle}", None)
+                        image_text = (see(page.screenshot(type="jpeg", quality=60), PROFILE_INSTRUCTION) or "").strip()
+                    except Exception as error:
+                        notes.append(f"@{handle}: picture reading failed ({str(error)[:60]})")
+                contacts = contacts_from(f"{profile.get('bio', '')} {seen[handle]['text']} {image_text}", profile.get("link", ""))
                 row = {"handle": handle, "url": f"https://www.tiktok.com/@{handle}", "name": profile.get("name", ""),
                        "bio": profile.get("bio", ""), "followers": profile.get("followers", 0), "verified": profile.get("verified", False),
                        "link": profile.get("link", ""), "queries": seen[handle]["queries"], "videos": seen[handle]["videos"],
-                       "readable": bool(profile), **contacts, **verdict, "site": None, "profile_ai": None}
+                       "readable": bool(profile), "image_text": image_text[:1200], **contacts, **verdict, "site": None, "profile_ai": None}
                 rows.append(row)
                 say(f"Kept @{handle}", None, row)
         finally:

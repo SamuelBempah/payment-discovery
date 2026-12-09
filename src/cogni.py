@@ -715,3 +715,14 @@ def profile_review(subject, known="nothing yet", minutes=5, progress=None, shoul
             out["unconfirmed"].append({**row, "quote": quote + "  (not found on the page)"})
     out["used"] = True
     return out
+
+
+# ---------------------------------------------------------------- image reading (Cogni's vision model)
+def see(image_bytes, instruction, mode="ocr"):
+    """Ask Cogni's image model to read a screenshot or photo. Returns the text it read."""
+    import base64
+    data = base64.b64encode(image_bytes).decode("ascii")
+    if len(data) > 5_800_000:
+        raise CogniError("The picture is too large to send.")
+    reply = _home("see", {"image": data, "mime": "image/jpeg", "mode": mode, "instruction": instruction}, timeout=90)
+    return str(reply.get("text", ""))

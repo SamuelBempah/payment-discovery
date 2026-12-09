@@ -47,7 +47,7 @@ def pick_site(company_name, finder=None):
 
 
 def investigate(company_name, website, progress=None, should_stop=None,
-                max_pages=20, use_browser=True, delay=1.0, ai=None):
+                max_pages=20, use_browser=True, delay=1.0, ai=None, see=None):
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
     shown_name = company_name
@@ -108,6 +108,18 @@ def investigate(company_name, website, progress=None, should_stop=None,
 
     step("search", "Searching public sources for payment information", 72)
     pages.extend(search_payment_snippets(company_name, company_domain))
+
+    if see and status == "ok":
+        # pictures: payment logos and badges, and wording drawn as images, are invisible to text matching
+        from . import vision
+        targets = [home["url"]] + [p["url"] for p in pages[1:] if any(w in p["url"].lower() for w in ("pay", "checkout", "delivery", "faq", "how"))][:1]
+        for number, target in enumerate(targets, start=1):
+            if stopped():
+                raise Stopped()
+            step("pages", f"Cogni is reading screenshots of {target}", 80 + number * 3)
+            text, _error = vision.read_page_images(target, see)
+            if text:
+                pages.append({"url": target + "#screenshot", "html": vision.as_page(text), "source": "company website"})
 
     step("score", "Matching payment terms and scoring the evidence", 90)
     keywords = load_keywords()

@@ -78,7 +78,7 @@ def test_read_sites_from_text_csv_and_excel(tmp_path):
 
 def test_run_bulk_collects_rows_and_runs_extras(tmp_path):
     sites = [{"name": "A", "input": "a.com", "domain": "a.com", "rows": 1}, {"name": "B", "input": "b.com", "domain": "b.com", "rows": 1}]
-    fake = lambda text, progress=None, wayback=True, use_browser=True: {"domain": text, "resolves": text != "b.com", "flags": []}  # noqa: E731
+    fake = lambda text, progress=None, wayback=True, use_browser=True, **kw: {"domain": text, "resolves": text != "b.com", "flags": []}  # noqa: E731
     events = []
     batch = bulk.run_bulk(sites, {"payments": True, "cogni": True}, progress=events.append, lookup=fake,
                           investigate=lambda n, u: {"channel": "Online", "methods": [{"term": "Visa"}], "providers": []},
@@ -93,7 +93,7 @@ def test_stop_keeps_partial_bulk_results():
     sites = [{"name": "", "input": f"s{i}.com", "domain": f"s{i}.com", "rows": 1} for i in range(5)]
     state = {"n": 0}
 
-    def fake(text, progress=None, wayback=True, use_browser=True):
+    def fake(text, progress=None, wayback=True, use_browser=True, **kw):
         state["n"] += 1
         return {"domain": text, "resolves": False, "flags": []}
     batch = bulk.run_bulk(sites, {"workers": 1}, lookup=fake, should_stop=lambda: state["n"] >= 2)
@@ -186,3 +186,25 @@ def test_bot_check_pages_are_recognised_not_mistaken_for_empty_sites():
     assert not domaininfo.looks_like_challenge("<html><body>" + "Welcome to our shop. " * 60 + "</body></html>")
     info = {"domain": "x.com", "challenge": True, "site": {"readable": False}}
     assert any("bot check" in f for f in domaininfo.flags_for(info))
+
+
+def test_picture_reading_fills_in_what_text_missed():
+    from src import vision
+    html = "<html><head><title>x</title></head><body><div id=app></div></body></html>"
+    seen = []
+    vision.screenshots = lambda url, slices=2, timeout=40: ([b"jpeg-bytes"], "")  # no browser in the test
+    see = lambda image, instruction: (seen.append(instruction) or  # noqa: E731
+                                      "Kofi Ltd. Call 024 412 3456. Business Registration No: CS123456789. We accept Visa and MTN MoMo.")
+    text, error = vision.read_page_images("https://kofi.com.gh/", see)
+    assert not error and "CS123456789" in text and seen
+    profile = domaininfo.site_profile(vision.as_page(text), "https://kofi.com.gh/")
+    assert profile["phones"] == ["0244123456"] and "CS123456789" in profile["registration_numbers"]
+
+
+def test_image_reader_failure_never_raises():
+    from src import vision
+    vision.screenshots = lambda url, slices=2, timeout=40: ([b"x"], "")
+    def broken(image, instruction):
+        raise RuntimeError("no vision")
+    text, error = vision.read_page_images("https://x.com/", broken)
+    assert text == "" and "no vision" in error
