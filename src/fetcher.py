@@ -67,7 +67,6 @@ def looks_empty(html):
 def fetch_with_browser(url, timeout=30):
     if not can_fetch(url):
         return {"ok": False, "url": url, "html": "", "error": "Blocked by robots.txt"}
-
     try:
         with sync_playwright() as playwright:
             browser = playwright.chromium.launch()
