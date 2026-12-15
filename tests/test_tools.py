@@ -208,3 +208,60 @@ def test_image_reader_failure_never_raises():
         raise RuntimeError("no vision")
     text, error = vision.read_page_images("https://x.com/", broken)
     assert text == "" and "no vision" in error
+
+
+HOME = ('<html><head><title>Kofi Stores | Home</title><script type="application/ld+json">{"@type":"LocalBusiness","name":"Kofi Stores",'
+        '"legalName":"Kofi Stores Ltd","address":{"streetAddress":"12 Oxford Street","addressLocality":"Osu, Accra","addressCountry":"GH"}}</script></head>'
+        '<body><p>Add to cart. Pay with MTN MoMo. GH₵ 120. We deliver nationwide across Ghana.</p>'
+        '<footer>© 2026 Kofi Stores Ltd. Call +233 24 412 3456. TIN: C0012345678</footer></body></html>')
+ABOUT = ('<html><body><h1>About</h1><p>Kofi Mensah, Founder & CEO</p><p>Ama Boateng - Managing Director</p>'
+         '<p>Our office: House No. 5, Ring Road Central, Accra GA-123-4567</p></body></html>')
+FOREIGN = ('<html><body><footer>© 2026 Acme Trading LLC, 500 Market Street, San Francisco, United States. Registered in England and Wales. '
+           'Call +1 415 555 0100. Prices in $. Subscribe monthly plan.</footer><p>We ship to Ghana. GH₵ 50</p></body></html>')
+
+
+def test_profile_finds_owner_locations_and_resident_verdict():
+    from src import profile
+    pages = [{"url": "https://k.com.gh/", "html": HOME, "kind": "other"}, {"url": "https://k.com.gh/about", "html": ABOUT, "kind": "about"}]
+    out = profile.build(pages, {"domain": "k.com.gh"}, "Kofi")
+    assert [(p["name"], p["role"]) for p in out["people"]] == [("Kofi Mensah", "Founder & CEO"), ("Ama Boateng", "Managing Director")]
+    assert any(l["gps"] == "GA-123-4567" for l in out["locations"]) and out["accepts_momo"] and "C0012345678" in out["registration_numbers"]
+    assert out["residency"]["verdict"] == "Resident in Ghana" and out["residency"]["confidence"] == "High"
+
+
+def test_profile_flags_non_resident_targeting_ghana():
+    from src import profile
+    out = profile.build([{"url": "https://acme.com/", "html": FOREIGN, "kind": "other"}], {"domain": "acme.com"}, "Acme")
+    assert out["residency"]["verdict"] == "Non-resident targeting Ghana"
+    assert any("registered in" in s["signal"] for s in out["residency"]["non_resident_signals"])
+
+
+def test_profile_run_crawls_reads_pictures_and_merges_cogni(tmp_path):
+    from src import profile
+    seen = {}
+    crawl_fn = lambda site, **kw: ([{"url": site, "html": "<html><body>Welcome</body></html>", "kind": "other"}], [])  # noqa: E731
+    def read_images(url, see, instruction):
+        seen["image"] = url
+        return "Director: Yaw Owusu. Office: 3 Ring Road, Accra. Registered in Ghana.", ""
+    review = lambda known: {"used": True, "profile": {"operator": "Yaw Owusu", "country": "Ghana", "directors": [{"name": "Esi Darko", "role": "Director"}],  # noqa: E731
+                                                       "registered_address": "3 Ring Road, Accra"}, "evidence": [], "unconfirmed": [], "visited": ["x"], "answer": ""}
+    out = profile.run("https://y.com.gh/", "Yaw", [], see=lambda b, i: "x", cogni_review=review, lookup=lambda url: {"domain": "y.com.gh"},
+                      crawl_fn=crawl_fn, read_images=read_images)
+    names = {p["name"] for p in out["people"]}
+    assert {"Yaw Owusu", "Esi Darko"} <= names and seen["image"] == "https://y.com.gh/" and out["image_text"]
+    assert out["residency"]["verdict"].startswith(("Resident", "Likely resident"))
+
+
+def test_business_profile_exports(tmp_path):
+    from src import export, profile
+    from openpyxl import load_workbook
+    biz = profile.build([{"url": "https://k.com.gh/", "html": HOME, "kind": "other"}], {"domain": "k.com.gh"}, "Kofi")
+    result = {"company": "Kofi", "website": "https://k.com.gh/", "channel": "Online", "status": "ok", "blocked_reason": "", "methods": [], "evidence": [],
+              "providers": [], "provider_evidence": [], "sources": [], "skipped": [], "business": biz}
+    path = str(tmp_path / "r.xlsx")
+    export.export_xlsx(result, path)
+    assert "Business profile" in load_workbook(path).sheetnames
+    batch = {"kind": "bulk", "title": "t", "created": "2026-01-01T00:00:00+00:00", "count": 1,
+             "rows": [{"name": "Kofi", "input": "k.com.gh", "domain": "k.com.gh", "info": {"domain": "k.com.gh"}, "business": biz}]}
+    export.export_batch(batch, str(tmp_path / "b.csv"), "csv")
+    assert "Resident in Ghana" in open(tmp_path / "b.csv", encoding="utf-8-sig").read()

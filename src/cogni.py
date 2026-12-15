@@ -614,6 +614,8 @@ def build_profile_prompt(subject, known):
         f"Subject: {subject}\nWhat an automatic check already found: {known}\n\n"
         "Look for: the trading name and the legal or registered name, who owns or runs it (only if the business itself publishes it), "
         "what it sells, its town or address in Ghana, phone numbers and emails it publishes, its website, its other social media pages, "
+        "the company's registered address and the country it is registered or based in (Ghana or elsewhere; GRA needs to know if it is resident), "
+        "its directors, owners or other people who run it with their roles, whether it sells goods, digital services or something else, "
         "any business registration number or TIN it publishes (look in the footer, About, Terms and Privacy pages, and search the name with 'Registrar General' or 'ORC Ghana' or 'TIN'), how it takes payment (MoMo, cards, cash on delivery), and how long it has "
         "been trading (first posts, reviews, news).\n"
         "How: use web_search and read_page. Start with the subject's own pages, then search its name with words like Ghana, Accra, shop, "
@@ -626,6 +628,7 @@ def build_profile_prompt(subject, known):
         "skip it; do not try to get around it. Do not guess: leave a field empty when no page says it.\n\n"
         "FINAL ANSWER: JSON only, no other words, exactly this shape:\n"
         '{"business_name":"","legal_name":"","operator":"","sector":"","location":"","description":"one short sentence","website":"",'
+        '"country":"","registered_address":"","directors":[{"name":"","role":""}],"business_model":"",'
         '"phones":[""],"emails":[""],"socials":[{"platform":"","url":""}],"registration_numbers":[""],'
         '"payment_methods":[""],"trading_since":"","evidence":[{"claim":"","quote":"","page":""}],"note":"one short sentence"}\n'
         "Never use TillScout's own summary above as a quote or evidence: evidence must come from a page you read. Every claim in evidence needs a quote copied exactly from the page (12 to 200 characters) and the page's full address."
@@ -681,7 +684,8 @@ def profile_review(subject, known="nothing yet", minutes=5, progress=None, shoul
         from .fetcher import get_page
         fetch = lambda url: get_page(url, use_browser=False)  # noqa: E731
     keep = {}
-    for field in ("business_name", "legal_name", "operator", "sector", "location", "description", "website", "trading_since", "note"):
+    for field in ("business_name", "legal_name", "operator", "sector", "location", "description", "website", "trading_since", "note",
+                  "country", "registered_address", "business_model"):
         value = data.get(field)
         if isinstance(value, str) and value.strip():
             keep[field] = value.strip()[:300]
@@ -692,6 +696,8 @@ def profile_review(subject, known="nothing yet", minutes=5, progress=None, shoul
     socials = [{"platform": str(s.get("platform", ""))[:30], "url": str(s.get("url", ""))[:200]}
                for s in (data.get("socials") or []) if isinstance(s, dict) and str(s.get("url", "")).startswith(("http://", "https://"))]
     keep["socials"] = socials[:8]
+    keep["directors"] = [{"name": str(d.get("name", ""))[:80], "role": str(d.get("role", ""))[:60]}
+                         for d in (data.get("directors") or []) if isinstance(d, dict) and str(d.get("name", "")).strip()][:8]
     out["profile"] = keep
 
     bodies, checks = {}, 0

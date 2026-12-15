@@ -223,7 +223,7 @@ function log(message) {
   box.scrollTop = box.scrollHeight;
 }
 
-const ORDER = ["site", "pages", "search", "score", "ai"];
+const ORDER = ["site", "pages", "search", "score", "ai", "profile"];
 let latestProgress = null;
 let queuedLogs = [];
 let frameQueued = false;
@@ -416,6 +416,8 @@ function renderResult(result) {
       result.providers.map((row) => providerBlock(row, result.provider_evidence || []))));
   }
 
+  if (result.business && window.Tools) root.append(window.Tools.businessCard(result.business));
+
   if (result.ai && (result.ai.used || result.ai.error)) {
     const ai = result.ai;
     root.append(h("div", { class: "card ai-card" },
@@ -537,6 +539,7 @@ async function loadSettings() {
   $("#set-autoupdate").checked = settings.auto_update;
   $("#set-ai").checked = settings.ai_review !== false;
   $("#set-ai-images").checked = settings.ai_images !== false;
+  $("#set-full-profile").checked = settings.full_profile !== false;
   $("#set-ai-min").value = settings.ai_minutes || 8;
   $("#set-ai-min-val").textContent = (settings.ai_minutes || 8) + " min";
   refreshAi();
@@ -556,6 +559,7 @@ function queueSave() {
       auto_update: $("#set-autoupdate").checked,
       ai_review: $("#set-ai").checked,
       ai_images: $("#set-ai-images").checked,
+      full_profile: $("#set-full-profile").checked,
       ai_minutes: Number($("#set-ai-min").value),
     });
     showSaveStatus("saved");
@@ -568,6 +572,7 @@ async function refreshAi() {
   const [state, settings] = await Promise.all([api().cogni_status(), api().get_settings()]);
   const on = state.connected && settings.ai_review !== false;
   $("#step-ai").hidden = !on;
+  document.querySelector("#steps li[data-stage=profile]").hidden = settings.full_profile === false;
   $("#ai-form").hidden = state.connected;
   $("#ai-disconnect").hidden = !state.connected;
   $("#ai-status").textContent = state.connected
@@ -676,6 +681,7 @@ function wire() {
   $("#set-autoupdate").addEventListener("change", queueSave);
   $("#set-ai").addEventListener("change", queueSave);
   $("#set-ai-images").addEventListener("change", queueSave);
+  $("#set-full-profile").addEventListener("change", queueSave);
   $("#set-ai-min").addEventListener("input", queueSave);
   $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
   $("#ai-disconnect").addEventListener("click", async () => { await api().cogni_disconnect(); refreshAi(); });

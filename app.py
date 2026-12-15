@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import bulk, domaininfo, engine, export, storage, tiktok, updater
+from src import bulk, domaininfo, engine, export, profile, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import cogni, windowstate
@@ -98,6 +98,7 @@ class Api:
                 ai=(lambda *a, **k: cogni.deep_review(*a, minutes=settings["ai_minutes"], **k))
                 if settings.get("ai_review") and cogni.status()["connected"] else None,
                 see=self._see(settings),
+                profiler=self._profiler(settings),
             )
             result["id"] = storage.save_run(result)
             self._push("onDone", result)
@@ -176,6 +177,26 @@ class Api:
         """The picture reader (Cogni's image model) when Cogni is connected and picture reading is on."""
         return cogni.see if self._cogni_ready(settings) and settings.get("ai_images", True) else None
 
+    def _profiler(self, settings):
+        """Builds the full business profile (whole-site crawl, owner, locations, residency) for one site."""
+        if not settings.get("full_profile", True):
+            return None
+        see = self._see(settings)
+        use_ai = self._cogni_ready(settings)
+
+        def run(website, name, pages, payments=None, progress=None, should_stop=None):
+            stop = should_stop or self._stop.is_set
+            review = None
+            if use_ai:
+                review = lambda known: cogni.profile_review(  # noqa: E731
+                    f"{name} ({website})", known, minutes=settings["ai_minutes"], progress=progress, should_stop=stop)
+            try:
+                return profile.run(website, name, pages, max_pages=min(60, settings["max_pages"] * 2), use_browser=settings["use_browser"],
+                                   progress=progress, should_stop=stop, see=see, cogni_review=review, payments=payments)
+            except Exception as error:
+                return {"error": "The business profile could not be built: " + str(error)[:160]}
+        return run
+
     def pick_sites_file(self):
         chosen = self._dialog("OPEN", file_types=("Website lists (*.xlsx;*.xlsm;*.csv;*.txt)", "All files (*.*)"))
         if not chosen:
@@ -222,8 +243,8 @@ class Api:
                 name, url, should_stop=self._stop.is_set, max_pages=min(settings["max_pages"], 10), use_browser=False, ai=None)
         try:
             batch = bulk.run_bulk(
-                sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True, "use_browser": settings["use_browser"], "see": self._see(settings),
-                        "title": str(options.get("title") or "Website list")[:80]},
+                sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True, "use_browser": settings["use_browser"], "see": self._see(settings), "business": bool(options.get("business")),
+                        "profiler": self._profiler(settings), "title": str(options.get("title") or "Website list")[:80]},
                 progress=lambda event: self._push("onBulk", event), should_stop=self._stop.is_set,
                 investigate=investigate, profile=profile if use_ai else None)
             batch["id"] = storage.save_batch(batch)

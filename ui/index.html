@@ -108,6 +108,7 @@
           <li data-stage="search"><span class="dot"></span>Check public sources</li>
           <li data-stage="score"><span class="dot"></span>Score the evidence</li>
           <li data-stage="ai" id="step-ai" hidden><span class="dot"></span>Cogni deep dive (searches and reads more)</li>
+          <li data-stage="profile"><span class="dot"></span>Business profile: owner, locations, residency</li>
         </ol>
         <div class="bar"><div class="bar-fill" id="bar"></div></div>
         <div class="log mono" id="log" aria-live="polite"></div>
@@ -136,6 +137,7 @@
           </div>
           <div id="bulk-preview" class="tool-preview" hidden></div>
           <label class="check"><input id="bulk-payments" type="checkbox"><span>Also check how each site collects payment <em class="muted">(slower)</em></span></label>
+          <label class="check"><input id="bulk-business" type="checkbox"><span>Full business profile: crawl the whole site for the owner and directors, locations, contacts, registration numbers and whether it looks resident in Ghana <em class="muted">(slowest; uses Cogni and picture reading if connected)</em></span></label>
           <label class="check"><input id="bulk-cogni" type="checkbox"><span>Cogni deep dive on every site: who is behind it, where it is, how it is reached <em class="muted">(much slower, needs Cogni connected in Settings)</em></span></label>
           <div class="row-actions"><button id="bulk-go" class="btn btn-signal" type="button" disabled>Start</button></div>
         </div>
@@ -244,6 +246,14 @@
             <button id="ai-disconnect" class="btn btn-ghost" type="button" hidden>Disconnect</button>
             <label class="switch" title="Use Cogni in every investigation"><input id="set-ai" type="checkbox"><span></span></label>
           </div>
+        </div>
+
+        <div class="card setting">
+          <div>
+            <h3>Full business profile</h3>
+            <p class="muted">After the payment check, TillScout crawls the whole site and builds a profile for GRA's e-commerce work: who owns or runs the business, where it is, how to reach it, how it takes payment, and whether it looks resident in Ghana or non-resident (with every signal and its source). With Cogni connected it also researches the owner and registration and reads screenshots of the contact, about and legal pages. Makes each investigation longer.</p>
+          </div>
+          <label class="switch"><input id="set-full-profile" type="checkbox"><span></span></label>
         </div>
 
         <div class="card setting">

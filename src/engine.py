@@ -47,7 +47,7 @@ def pick_site(company_name, finder=None):
 
 
 def investigate(company_name, website, progress=None, should_stop=None,
-                max_pages=20, use_browser=True, delay=1.0, ai=None, see=None):
+                max_pages=20, use_browser=True, delay=1.0, ai=None, see=None, profiler=None):
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
     shown_name = company_name
@@ -142,7 +142,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
         quiet = [92]
 
         def ai_progress(message):
-            quiet[0] = min(98, quiet[0] + 1)
+            quiet[0] = min(95, quiet[0] + 1)
             emit({"stage": "ai", "message": message, "percent": quiet[0]})
 
         found = sorted({e["term"] for e in evidence} | {r["provider"] for r in provider_rows})
@@ -177,6 +177,19 @@ def investigate(company_name, website, progress=None, should_stop=None,
                          visited=len(review.get("visited", [])))
 
     rows = summarise(evidence, company_domain)
+    business = None
+    if profiler:
+        step("profile", "Building the business profile: owner, locations, contacts, residency", 96)
+        quiet2 = [96]
+
+        def profile_progress(message):
+            quiet2[0] = min(99, quiet2[0] + 1)
+            emit({"stage": "profile", "message": message, "percent": quiet2[0]})
+
+        business = profiler(website, company_name, pages, payments={"methods": sorted({r["term"] for r in rows})},
+                            progress=profile_progress, should_stop=stopped)
+        if stopped():
+            raise Stopped()
     seen = set()
     sources = []
     for checked in pages:
@@ -196,6 +209,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "evidence": evidence,
         "providers": provider_rows,
         "ai": ai_result,
+        "business": business,
         "provider_evidence": provider_evidence,
         "sources": sources,
         "skipped": skipped,

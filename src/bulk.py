@@ -122,6 +122,10 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
         steps.append("payments")
     if options.get("cogni") and profile:
         steps.append("cogni")
+    if options.get("business") and options.get("profiler"):
+        steps.append("business")
+    if "business" in steps and "cogni" in steps:
+        steps.remove("cogni")  # the business profile already includes Cogni's deep dive
     for number, row in enumerate(deep, start=1):
         if stopped():
             break
@@ -130,10 +134,13 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
                 break
             url = row["info"].get("final_url") or "https://" + row["domain"] + "/"
             emit({"done": counter["done"], "total": total, "phase": step, "percent": 70 + int(30 * (number - 1) / max(len(deep), 1)),
-                  "message": ("Payment check: " if step == "payments" else "Cogni deep dive: ") + row["domain"]})
+                  "message": {"payments": "Payment check: ", "business": "Business profile: "}.get(step, "Cogni deep dive: ") + row["domain"]})
             try:
                 if step == "payments":
                     row["payments"] = summarise_payments(investigate(row["name"] or row["domain"], url))
+                elif step == "business":
+                    row["business"] = options["profiler"](url, row["name"] or row["domain"], [], payments=row.get("payments"),
+                                                          progress=None, should_stop=stopped)
                 else:
                     row["profile"] = profile(row["name"] or row["domain"], url, row)
             except Exception as error:
@@ -141,5 +148,5 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
         emit({"done": counter["done"], "total": total, "phase": "row", "percent": 70 + int(30 * number / max(len(deep), 1)),
               "message": f"Finished {row['domain']}", "row": row})
     return {"kind": "bulk", "title": options.get("title", "Website list"), "created": datetime.now(timezone.utc).isoformat(),
-            "options": {k: options.get(k) for k in ("payments", "cogni")},
+            "options": {k: options.get(k) for k in ("payments", "cogni", "business")},
             "count": len(finished), "stopped": stopped(), "rows": finished}

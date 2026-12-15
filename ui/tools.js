@@ -66,6 +66,68 @@ window.Tools = (() => {
       ai.answer ? h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni reported" }), h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: ai.answer })) : null);
   }
 
+  /* ---------- business profile (investigation result and website list) ---------- */
+  function signalList(title, signals, cls) {
+    if (!(signals || []).length) return null;
+    return h("div", {}, h("div", { class: "sub-h", text: title }),
+      signals.map((s) => h("div", { class: "signal " + cls }, "• " + s.signal, s.page ? [" ", extLink(s.page, "source")] : null)));
+  }
+
+  function businessBody(biz) {
+    if (biz.error) return [h("p", { class: "muted", text: biz.error })];
+    const res = biz.residency || {};
+    const ai = biz.ai || {};
+    const names = (biz.legal_names || []).map((n) => n.name);
+    const people = biz.people || [];
+    const kinds = Object.entries(biz.kinds || {}).map(([k, n]) => n + " " + k);
+    const kids = [
+      h("div", { class: "resid" },
+        h("span", { class: "badge resid-" + (/^Resident|^Likely resident/.test(res.verdict || "") ? "res" : /^Non|^Possibly/.test(res.verdict || "") ? "non" : "unk"), text: res.verdict || "Unclear" }),
+        h("span", { class: "muted", text: (res.confidence || "") + " confidence · " + (res.note || "") })),
+      h("div", { class: "resid-cols" },
+        signalList("Points to resident in Ghana", res.resident_signals, "sig-res"),
+        signalList("Points to non-resident", res.non_resident_signals, "sig-non"),
+        signalList("Aimed at Ghanaian customers", res.ghana_targeting, "sig-tgt")),
+      h("div", { class: "sub-h", text: "The business" }),
+      h("dl", { class: "facts" }, [
+        fact("Trading name", biz.trading_name), fact("Legal or company names", names), fact("Registered in", (biz.registered_in || []).map((r) => r.where)),
+        fact("Business model", (biz.business_model || []).map((m) => m.model + " (" + m.signals.join(", ") + ")")),
+        fact("Currencies shown", Object.entries(biz.currencies || {}).map(([c, n]) => c + " ×" + n)),
+        fact("Registration / TIN numbers", biz.registration_numbers), fact("Phones", biz.phones),
+        fact("Phone countries", Object.entries(biz.phone_countries || {}).map(([c, n]) => c + " ×" + n)),
+        fact("Emails", biz.email || biz.emails), fact("Technology", biz.technology),
+        fact("Cogni: country", ai.country), fact("Cogni: registered address", ai.registered_address), fact("Cogni: sector", ai.sector),
+        fact("Cogni: summary", ai.description),
+      ].filter(Boolean).flat()),
+    ];
+    if ((biz.socials && Object.keys(biz.socials).length)) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Online presence" }),
+      Object.entries(biz.socials).map(([k, v]) => h("div", {}, h("span", { class: "muted", text: k + "  " }), extLink(v)))));
+    kids.push(h("div", {}, h("div", { class: "sub-h", text: "Owner, directors and managers" }),
+      people.length ? people.map((p) => h("div", { class: "quote" }, h("b", { text: p.name }), " — " + p.role + "  ",
+        p.quote && !p.ai ? ["“…" + p.quote + "…” "] : null, p.page ? extLink(p.page, "source") : null,
+        p.ai ? h("span", { class: "ai-tag mono", text: "FOUND BY COGNI" }) : null))
+        : h("p", { class: "muted", text: "No owner or director was named on the pages read. Cogni's research and the registrar-general search are the next places to look." })));
+    kids.push(h("div", {}, h("div", { class: "sub-h", text: "Locations" }),
+      (biz.locations || []).length ? biz.locations.map((l) => h("div", { class: "quote" }, l.text, " ", h("span", { class: "muted", text: (l.country || "country unknown") + (l.gps ? " · " + l.gps : "") + "  " }),
+        l.page ? extLink(l.page, "source") : null, l.ai ? h("span", { class: "ai-tag mono", text: "FOUND BY COGNI" }) : null))
+        : h("p", { class: "muted", text: "No address was found." }),
+      (biz.map_links || []).map((m) => h("div", {}, extLink(m, "Map link")))));
+    if ((biz.shipping || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Delivery and shipping" }),
+      biz.shipping.map((s) => h("div", { class: "quote" }, "“" + s.quote + "” ", extLink(s.page, "source")))));
+    if (biz.domain_info) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Domain, hosting and certificate" }), siteFacts(biz.domain_info)));
+    if ((ai.evidence || []).length || (ai.unconfirmed || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Cogni's evidence (" + (ai.visited || 0) + " pages read)" }),
+      (ai.evidence || []).map((e) => h("div", { class: "quote" }, e.claim + ": “" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "CHECKED" }))),
+      (ai.unconfirmed || []).map((e) => h("div", { class: "quote" }, e.claim + ": “" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "UNCONFIRMED" })))));
+    if ((biz.image_text || []).length) kids.push(h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni read from screenshots" }),
+      biz.image_text.map((t) => h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: t.page + "\n" + t.text }))));
+    kids.push(h("p", { class: "muted", text: "Site crawl: " + (biz.pages_read || 0) + " pages read (" + kinds.join(", ") + ")" + ((biz.crawl || {}).skipped ? "; " + biz.crawl.skipped + " could not be read" : "") + "." }));
+    return kids;
+  }
+
+  function businessCard(biz) {
+    return h("div", { class: "card ai-card biz-card" }, h("h3", {}, "Business profile", h("span", { class: "ai-tag mono", text: "GRA E-COMMERCE" })), businessBody(biz));
+  }
+
   /* ---------- website list ---------- */
   function bulkRow(row) {
     const info = row.info || {};
@@ -75,14 +137,16 @@ window.Tools = (() => {
         h("div", {}, h("strong", { text: info.domain || row.domain }), row.name ? h("div", { class: "muted", text: row.name }) : null),
         h("span", { class: "hide-sm", text: info.registrar || (info.registration_error ? "No record published" : "—") }),
         h("span", { class: "hide-sm mono", text: info.registered || "—" }),
-        h("span", { class: "hide-sm", text: info.hosting && info.hosting.country ? info.hosting.country : "—" }),
+        h("span", { class: "hide-sm", text: row.business && row.business.residency ? row.business.residency.verdict : (info.hosting && info.hosting.country ? info.hosting.country : "—") }),
         h("span", { class: "muted", text: (info.flags || []).length ? (info.flags.length + (info.flags.length === 1 ? " flag" : " flags")) : "no flags" }),
         h("span", { class: "chev", text: "›" })),
       h("div", { class: "site-body" }, flagChips(info.flags), siteFacts(info),
         pay ? h("div", {}, h("div", { class: "sub-h", text: "Payment check" }),
           h("dl", { class: "facts" }, [fact("Channel", pay.channel), fact("Methods", pay.methods), fact("Providers", pay.providers)].filter(Boolean).flat())) : null,
         row.payments_error ? h("p", { class: "muted", text: "Payment check: " + row.payments_error }) : null,
-        aiBlock(row.profile)));
+        aiBlock(row.profile),
+        row.business ? h("div", {}, h("div", { class: "sub-h", text: "Business profile" }), businessBody(row.business)) : null,
+        row.business_error ? h("p", { class: "muted", text: "Business profile: " + row.business_error }) : null));
   }
 
   function exportButtons(id) {
@@ -213,7 +277,7 @@ window.Tools = (() => {
       $("#bulk-go").disabled = false;
     });
     $("#bulk-go").addEventListener("click", async () => {
-      const out = await api().bulk_start({ payments: $("#bulk-payments").checked, cogni: $("#bulk-cogni").checked, title: picked ? picked.file : "Website list" });
+      const out = await api().bulk_start({ payments: $("#bulk-payments").checked, cogni: $("#bulk-cogni").checked, business: $("#bulk-business").checked, title: picked ? picked.file : "Website list" });
       if (!out.ok) { toast(out.error); return; }
       $("#bulk-title").textContent = picked.count + " websites";
       $("#bulk-live").replaceChildren();
@@ -243,5 +307,5 @@ window.Tools = (() => {
 
   if (window.pywebview && window.pywebview.api) wire();
   else window.addEventListener("pywebviewready", wire);
-  return { show };
+  return { show, businessCard };
 })();

@@ -497,3 +497,10 @@ textarea.input { resize: vertical; font-family: inherit; line-height: 1.5; }
 .acct-bio { color: var(--muted); font-size: 13.5px; white-space: pre-wrap; }
 .sub-h { font-size: 12px; letter-spacing: 0.08em; color: var(--dim); text-transform: uppercase; margin-top: 6px; }
 @media (max-width: 860px) { .site-row > summary { grid-template-columns: 1fr auto 18px; } .site-row > summary .hide-sm { display: none; } }
+
+.resid { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.badge.resid-res { color: var(--good); } .badge.resid-non { color: var(--warn); } .badge.resid-unk { color: var(--dim); }
+.resid-cols { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.signal { font-size: 13px; margin: 3px 0; overflow-wrap: anywhere; }
+.sig-res { color: var(--good); } .sig-non { color: var(--warn); } .sig-tgt { color: var(--cyan); }
+.biz-card { display: grid; gap: 14px; margin-top: 16px; padding: 20px; }

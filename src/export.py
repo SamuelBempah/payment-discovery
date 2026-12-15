@@ -58,6 +58,37 @@ def _sheet(workbook, title, headers, rows, widths):
     sheet.auto_filter.ref = sheet.dimensions
 
 
+def business_rows(biz):
+    """One flat table of the business profile: Section, Item, Detail, Source."""
+    rows = []
+    res = biz.get("residency") or {}
+    rows.append(["Residency", res.get("verdict", ""), f"{res.get('confidence', '')} confidence. {res.get('note', '')}", ""])
+    for label, key in (("Points to resident", "resident_signals"), ("Points to non-resident", "non_resident_signals"), ("Aimed at Ghana", "ghana_targeting")):
+        for item in res.get(key, []):
+            rows.append(["Residency signal", label, item["signal"], item.get("page", "")])
+    for p in biz.get("people", []):
+        rows.append(["Owner or director", p["name"], p["role"] + (" (found by Cogni)" if p.get("ai") else ""), p.get("page", "")])
+    for l in biz.get("locations", []):
+        rows.append(["Location", l.get("country") or "unknown", l["text"], l.get("page", "")])
+    for n in biz.get("legal_names", []):
+        rows.append(["Company name", n["name"], n.get("quote", ""), n.get("page", "")])
+    for key, label in (("registration_numbers", "Registration / TIN"), ("phones", "Phone"), ("emails", "Email")):
+        for value in biz.get(key, []):
+            rows.append([label, value, "", ""])
+    for name, url in (biz.get("socials") or {}).items():
+        rows.append(["Social account", name, url, url])
+    for m in biz.get("business_model", []):
+        rows.append(["Business model", m["model"], ", ".join(m["signals"]), ""])
+    for s in biz.get("shipping", []):
+        rows.append(["Delivery", "", s["quote"], s["page"]])
+    ai = biz.get("ai") or {}
+    for e in ai.get("evidence", []):
+        rows.append(["Cogni evidence (checked)", e["claim"], e["quote"], e["page"]])
+    for e in ai.get("unconfirmed", []):
+        rows.append(["Cogni evidence (unconfirmed)", e["claim"], e["quote"], e["page"]])
+    return rows
+
+
 def export_xlsx(result, path):
     workbook = Workbook()
     workbook.remove(workbook.active)
@@ -82,6 +113,8 @@ def export_xlsx(result, path):
     _sheet(workbook, "Provider evidence", ["Provider", "Found in", "Source", "Page", "Detail"],
            provider_evidence, [26, 12, 28, 50, 90])
 
+    if result.get("business") and not result["business"].get("error"):
+        _sheet(workbook, "Business profile", ["Section", "Item", "Detail", "Source"], business_rows(result["business"]), [24, 34, 80, 50])
     source_rows = [[s["source"], s["url"], ""] for s in result["sources"]]
     source_rows += [["skipped", s["url"], s["error"]] for s in result["skipped"]]
     if result["status"] == "blocked":
@@ -126,13 +159,29 @@ def _ai_columns(profile):
             profile.get("sector", ""), profile.get("description", ""), _join(profile.get("payment_methods", []))]
 
 
+BIZ_HEADERS = ["Residency indicator", "Residency confidence", "Owners and directors", "Locations", "Company names", "Business model",
+               "Registration / TIN (profile)", "Pages crawled"]
+
+
+def biz_columns(biz):
+    biz = biz or {}
+    if not biz or biz.get("error"):
+        return [(biz or {}).get("error", "")] + [""] * (len(BIZ_HEADERS) - 1)
+    res = biz.get("residency") or {}
+    return [res.get("verdict", ""), res.get("confidence", ""),
+            _join(f"{p['name']} ({p['role']})" for p in biz.get("people", [])),
+            _join(f"{l['text']} [{l.get('country') or '?'}]" for l in biz.get("locations", [])),
+            _join(n["name"] for n in biz.get("legal_names", [])), _join(m["model"] for m in biz.get("business_model", [])),
+            _join(biz.get("registration_numbers", [])), biz.get("pages_read", "")]
+
+
 def bulk_table(batch):
-    headers = ["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers"] + AI_HEADERS
+    headers = (["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers"] + BIZ_HEADERS + AI_HEADERS)
     rows = []
     for row in batch.get("rows", []):
         pay = row.get("payments") or {}
         rows.append([row.get("name", ""), row.get("input", "")] + site_columns(row.get("info")) +
-                    [pay.get("channel", ""), _join(pay.get("methods", [])), _join(pay.get("providers", []))] + _ai_columns(row.get("profile")))
+                    [pay.get("channel", ""), _join(pay.get("methods", [])), _join(pay.get("providers", []))] + biz_columns(row.get("business")) + _ai_columns(row.get("profile")))
     return headers, rows
 
 
