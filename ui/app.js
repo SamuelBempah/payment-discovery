@@ -367,7 +367,7 @@ function renderResult(result) {
       h("div", { class: "res-actions" },
         result.id ? h("button", { class: "btn btn-sm", type: "button", onclick: (e) => exportRun(result.id, "xlsx", e.currentTarget) }, "Export Excel") : null,
         result.id ? h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: (e) => exportRun(result.id, "csv", e.currentTarget) }, "Export CSV") : null,
-        h("button", { class: "btn btn-sm btn-signal", type: "button", onclick: newScan }, "New investigation"))));
+        h("button", { class: "btn btn-sm btn-signal", type: "button", onclick: newScan }, "New crawl"))));
 
   if (result.status === "blocked") {
     root.append(h("div", { class: "banner" },
@@ -378,6 +378,9 @@ function renderResult(result) {
           `(${result.blocked_reason}). TillScout does not try to get around site protection. The findings below come from public search results only. An officer should check this site by hand.`))));
   }
 
+  if (result.business && window.Tools) root.append(window.Tools.businessCard(result.business));
+
+  root.append(h("div", { class: "section-h" }, h("h3", { text: "Payment" }), h("span", { text: "How the business takes payment" })));
   root.append(h("div", { class: "tiles" },
     tile("Channel", h("span", { class: "badge " + result.channel, text: result.channel }), true),
     tile("Payment methods", String(result.methods.length)),
@@ -415,8 +418,6 @@ function renderResult(result) {
         h("span", { text: result.providers.length + (result.providers.length === 1 ? " provider" : " providers") })),
       result.providers.map((row) => providerBlock(row, result.provider_evidence || []))));
   }
-
-  if (result.business && window.Tools) root.append(window.Tools.businessCard(result.business));
 
   if (result.ai && (result.ai.used || result.ai.error)) {
     const ai = result.ai;
@@ -540,6 +541,10 @@ async function loadSettings() {
   $("#set-ai").checked = settings.ai_review !== false;
   $("#set-ai-images").checked = settings.ai_images !== false;
   $("#set-full-profile").checked = settings.full_profile !== false;
+  $("#set-crawl-pages").value = settings.crawl_pages || 120;
+  $("#set-crawl-pages-val").textContent = settings.crawl_pages || 120;
+  $("#set-crawl-min").value = settings.crawl_minutes || 7;
+  $("#set-crawl-min-val").textContent = (settings.crawl_minutes || 7) + " min";
   $("#set-ai-min").value = settings.ai_minutes || 8;
   $("#set-ai-min-val").textContent = (settings.ai_minutes || 8) + " min";
   refreshAi();
@@ -550,6 +555,8 @@ async function loadSettings() {
 function queueSave() {
   $("#set-pages-val").textContent = $("#set-pages").value;
   $("#set-ai-min-val").textContent = $("#set-ai-min").value + " min";
+  $("#set-crawl-pages-val").textContent = $("#set-crawl-pages").value;
+  $("#set-crawl-min-val").textContent = $("#set-crawl-min").value + " min";
   clearTimeout(saveTimer);
   showSaveStatus("saving");
   saveTimer = setTimeout(async () => {
@@ -560,6 +567,8 @@ function queueSave() {
       ai_review: $("#set-ai").checked,
       ai_images: $("#set-ai-images").checked,
       full_profile: $("#set-full-profile").checked,
+      crawl_pages: Number($("#set-crawl-pages").value),
+      crawl_minutes: Number($("#set-crawl-min").value),
       ai_minutes: Number($("#set-ai-min").value),
     });
     showSaveStatus("saved");
@@ -682,6 +691,9 @@ function wire() {
   $("#set-ai").addEventListener("change", queueSave);
   $("#set-ai-images").addEventListener("change", queueSave);
   $("#set-full-profile").addEventListener("change", queueSave);
+  $("#set-crawl-pages").addEventListener("input", queueSave);
+  $("#set-crawl-min").addEventListener("input", queueSave);
+  $("#set-registry").addEventListener("click", () => api().open_registry_config());
   $("#set-ai-min").addEventListener("input", queueSave);
   $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
   $("#ai-disconnect").addEventListener("click", async () => { await api().cogni_disconnect(); refreshAi(); });

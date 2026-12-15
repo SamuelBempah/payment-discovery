@@ -265,3 +265,25 @@ def test_business_profile_exports(tmp_path):
              "rows": [{"name": "Kofi", "input": "k.com.gh", "domain": "k.com.gh", "info": {"domain": "k.com.gh"}, "business": biz}]}
     export.export_batch(batch, str(tmp_path / "b.csv"), "csv")
     assert "Resident in Ghana" in open(tmp_path / "b.csv", encoding="utf-8-sig").read()
+
+
+# ---- Registrar General search, crawl and profile.run with the registry ----
+def test_registry_lookup_with_fakes():
+    from src import registry
+    rows = '{"matches":[{"name":"ACME GHANA LIMITED","registration_number":"CS123456789","type":"Company","status":"Active"}],"note":""}'
+    portal = lambda url, name: {"text": "x", "shot": b"png"}
+    out = registry.lookup("Acme Ghana Ltd", see=lambda img, ins, **kw: rows, portal=portal, searcher=lambda n, s: [])
+    assert out["best"] and out["best"]["registration_number"] == "CS123456789"
+    assert out["matches"][0]["similarity"] >= 0.6
+
+
+def test_registry_needs_person_on_captcha():
+    from src import registry
+    out = registry.lookup("Acme", portal=lambda url, name: {"needs_person": True}, searcher=lambda n, s: [])
+    assert out["needs_person"] and out["best"] is None and out["matches"] == []
+
+
+def test_registry_no_match_is_not_proof():
+    from src import registry
+    out = registry.lookup("Zzz Qqq", portal=lambda url, name: {"text": "nothing here", "shot": None}, searcher=lambda n, s: [])
+    assert out["best"] is None

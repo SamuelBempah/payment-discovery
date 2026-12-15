@@ -1,7 +1,7 @@
 # TillScout
 
-**Payment channel discovery.** Type a company name; TillScout finds its website, reads the pages that talk
-about payment, checks public sources, and reports every payment method it finds (cards, wallets, mobile money,
+**E-commerce crawler for GRA.** Type a company name; TillScout finds its website, crawls every page it can reach
+(owner, locations, contacts, registration, residency, and the Registrar General's register), and reports every payment method it finds (cards, wallets, mobile money,
 bank transfer, cash on delivery…) with a confidence level and the exact page and quote behind each one.
 
 Built for the GRA E-Commerce Unit. Reads public pages only, respects `robots.txt`, identifies itself honestly,

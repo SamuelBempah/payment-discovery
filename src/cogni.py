@@ -730,5 +730,7 @@ def see(image_bytes, instruction, mode="ocr"):
     data = base64.b64encode(image_bytes).decode("ascii")
     if len(data) > 5_800_000:
         raise CogniError("The picture is too large to send.")
-    reply = _home("see", {"image": data, "mime": "image/jpeg", "mode": mode, "instruction": instruction}, timeout=90)
+    mime = ("image/png" if image_bytes[:4] == b"\x89PNG" else "image/webp" if image_bytes[8:12] == b"WEBP"
+            else "image/gif" if image_bytes[:3] == b"GIF" else "image/jpeg")
+    reply = _home("see", {"image": data, "mime": mime, "mode": mode, "instruction": instruction}, timeout=90)
     return str(reply.get("text", ""))

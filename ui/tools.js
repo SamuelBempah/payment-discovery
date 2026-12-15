@@ -114,6 +114,20 @@ window.Tools = (() => {
       (biz.map_links || []).map((m) => h("div", {}, extLink(m, "Map link")))));
     if ((biz.shipping || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Delivery and shipping" }),
       biz.shipping.map((s) => h("div", { class: "quote" }, "“" + s.quote + "” ", extLink(s.page, "source")))));
+    const reg = biz.registry;
+    if (reg) {
+      const rows = (reg.matches || []).slice(0, 6);
+      kids.push(h("div", {}, h("div", { class: "sub-h", text: "Registrar General's register" }),
+        reg.best ? h("p", { class: "signal sig-res", text: "Close match: " + reg.best.name + (reg.best.registration_number ? " (No. " + reg.best.registration_number + ")" : "") + (reg.best.status ? ", " + reg.best.status : "") })
+          : h("p", { class: "muted", text: reg.needs_person ? "The register showed a security check. Search it by hand with the button below."
+            : (reg.error ? reg.error + " " : "") + "No close match was found. This does not prove the business is unregistered: check the register by hand." }),
+        rows.map((m) => h("div", { class: "quote" }, h("b", { text: m.name }), "  ", [m.registration_number, m.type, m.status, m.registered_on].filter(Boolean).join(" · "),
+          m.address ? h("div", { class: "muted", text: m.address }) : null,
+          (m.directors || []).length ? h("div", { class: "muted", text: "Directors: " + m.directors.map((d) => d.name + (d.role ? " (" + d.role + ")" : "")).join(", ") }) : null,
+          h("span", { class: "muted mono", text: " match " + Math.round(m.similarity * 100) + "%" }))),
+        (reg.web_hits || []).map((w) => h("div", {}, extLink(w.url, w.title || w.url))),
+        reg.search_url ? h("div", { class: "row-actions" }, h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: () => api().open_link(reg.search_url) }, "Open the Registrar General search")) : null));
+    }
     if (biz.domain_info) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Domain, hosting and certificate" }), siteFacts(biz.domain_info)));
     if ((ai.evidence || []).length || (ai.unconfirmed || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Cogni's evidence (" + (ai.visited || 0) + " pages read)" }),
       (ai.evidence || []).map((e) => h("div", { class: "quote" }, e.claim + ": “" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "CHECKED" }))),

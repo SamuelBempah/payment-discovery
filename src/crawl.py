@@ -3,6 +3,7 @@ organisation's own domain, and it reads the pages that say who the business is f
 terms, shipping and payment pages, then store locators, then the rest."""
 import re
 import time
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -64,7 +65,7 @@ def links_in(html, base_url, base_domain):
     return found
 
 
-def sitemap_urls(site_url, base_domain, limit=150):
+def sitemap_urls(site_url, base_domain, limit=500):
     """Page addresses a site lists in its own sitemap (one level of sitemap index), if robots.txt allows."""
     origin = f"{urlparse(site_url).scheme}://{urlparse(site_url).netloc}"
     pending, seen, out = [origin + "/sitemap.xml"], set(), []
@@ -88,16 +89,41 @@ def sitemap_urls(site_url, base_domain, limit=150):
     return out[:limit]
 
 
-def crawl_site(start_url, max_pages=40, use_browser=True, delay=0.7, progress=None, should_stop=None, existing=None,
-               max_depth=3, fetch=None):
-    """Read the site's own pages, most informative first. `existing` pages already fetched are kept, not re-read.
-    Returns (pages, skipped) with every page tagged {"url", "html", "source": "company website", "kind", "depth"}."""
+IMAGE_HINTS = ("contact", "banner", "flyer", "price", "menu", "team", "about", "slide", "hero", "brochure", "poster", "cover", "whatsapp",
+               "order", "how-to", "payment", "pay", "delivery", "certificate", "licen", "registration", "staff", "founder", "director", "ceo", "map")
+IMAGE_SKIP = ("icon", "sprite", "favicon", "pixel", "tracking", "avatar", "emoji", "arrow", "spinner", ".svg", "data:")
+
+
+def image_urls(html, base_url, limit=6):
+    """Pictures on a page that probably carry words (banners, flyers, price lists, team photos, certificates)."""
+    soup = BeautifulSoup(html or "", "lxml")
+    out = []
+    for tag in soup.find_all("img"):
+        src = (tag.get("src") or tag.get("data-src") or "").strip()
+        if not src or any(w in src.lower() for w in IMAGE_SKIP):
+            continue
+        hint = " ".join([src, tag.get("alt", ""), " ".join(tag.get("class", []))]).lower()
+        if any(w in hint for w in IMAGE_HINTS):
+            full = urljoin(base_url, src)
+            if full.startswith(("http://", "https://")) and full not in out:
+                out.append(full)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def crawl_site(start_url, max_pages=120, use_browser=True, delay=0.5, progress=None, should_stop=None, existing=None,
+               max_depth=5, fetch=None, workers=4, max_seconds=420):
+    """Read the site's own pages, most informative first, four at a time. `existing` pages already fetched are kept, not
+    re-read. Stops at max_pages, max_depth, or max_seconds. Returns (pages, skipped); each page is
+    {"url", "html", "source": "company website", "kind", "depth"}."""
     emit = progress or (lambda message: None)
     stopped = should_stop or (lambda: False)
     fetch = fetch or (lambda url: get_page(url, use_browser=use_browser))
     base_domain = tldextract.extract(start_url).top_domain_under_public_suffix.lower()
     pages, skipped, seen = [], [], set()
     queue = []  # (priority, depth, url, link text)
+    started = time.time()
 
     def enqueue(url, depth, text=""):
         key = url.rstrip("/").lower()
@@ -122,26 +148,32 @@ def crawl_site(start_url, max_pages=40, use_browser=True, delay=0.7, progress=No
     except Exception:
         pass
 
-    fetched = 0
-    while queue and len(pages) < max_pages and not stopped():
+    def one(item, number):
+        time.sleep(delay * number)  # staggered, so the site never gets four requests in the same instant
+        return item, fetch(item[2])
+
+    while queue and len(pages) < max_pages and not stopped() and time.time() - started < max_seconds:
         queue.sort(key=lambda q: -q[0])
-        _priority, depth, url, text = queue.pop(0)
-        key = url.rstrip("/").lower()
-        if key in seen:
+        batch = []
+        while queue and len(batch) < workers and len(pages) + len(batch) < max_pages:
+            item = queue.pop(0)
+            key = item[2].rstrip("/").lower()
+            if key in seen:
+                continue
+            seen.add(key)
+            batch.append(item)
+        if not batch:
             continue
-        seen.add(key)
-        kind = kind_of(url, text)
-        emit(f"Reading {kind if kind != 'other' else 'page'}: {text or url}")
-        if fetched:
-            time.sleep(delay)
-        fetched += 1
-        got = fetch(url)
-        if not got.get("ok"):
-            skipped.append({"url": url, "error": got.get("error", "")})
-            continue
-        page = {"url": got["url"], "html": got["html"], "source": "company website", "kind": kind, "depth": depth}
-        pages.append(page)
-        if depth < max_depth:
-            for link, label in links_in(got["html"], got["url"], base_domain).items():
-                enqueue(link, depth + 1, label)
+        emit(f"Crawling: {len(pages)} pages read, {len(queue)} waiting ({batch[0][3] or batch[0][2]})")
+        with ThreadPoolExecutor(max_workers=len(batch)) as pool:
+            results = list(pool.map(lambda pair: one(pair[1], pair[0]), enumerate(batch)))
+        for (_priority, depth, url, text), got in results:
+            if not got.get("ok"):
+                skipped.append({"url": url, "error": got.get("error", "")})
+                continue
+            page = {"url": got["url"], "html": got["html"], "source": "company website", "kind": kind_of(url, text), "depth": depth}
+            pages.append(page)
+            if depth < max_depth:
+                for link, label in links_in(got["html"], got["url"], base_domain).items():
+                    enqueue(link, depth + 1, label)
     return pages, skipped

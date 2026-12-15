@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import bulk, domaininfo, engine, export, profile, storage, tiktok, updater
+from src import bulk, domaininfo, engine, export, profile, registry, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import cogni, windowstate
@@ -191,8 +191,10 @@ class Api:
                 review = lambda known: cogni.profile_review(  # noqa: E731
                     f"{name} ({website})", known, minutes=settings["ai_minutes"], progress=progress, should_stop=stop)
             try:
-                return profile.run(website, name, pages, max_pages=min(60, settings["max_pages"] * 2), use_browser=settings["use_browser"],
-                                   progress=progress, should_stop=stop, see=see, cogni_review=review, payments=payments)
+                return profile.run(website, name, pages, max_pages=settings["crawl_pages"], use_browser=settings["use_browser"],
+                                   progress=progress, should_stop=stop, see=see, cogni_review=review, payments=payments,
+                                   registry_fn=lambda n: registry.lookup(n, see=see, progress=progress),
+                                   max_seconds=settings["crawl_minutes"] * 60)
             except Exception as error:
                 return {"error": "The business profile could not be built: " + str(error)[:160]}
         return run
@@ -374,6 +376,16 @@ class Api:
         self._open_path(user_file)
         return {"ok": True}
 
+    def open_registry_config(self):
+        user_file = os.path.join(data_dir(), "registry.yaml")
+        if not os.path.exists(user_file):
+            with open(resource_path("config/registry.yaml"), encoding="utf-8") as source:
+                text = source.read()
+            with open(user_file, "w", encoding="utf-8") as target:
+                target.write(text)
+        self._open_path(user_file)
+        return {"ok": True}
+
     def open_data_folder(self):
         self._open_path(data_dir())
         return {"ok": True}
@@ -402,6 +414,7 @@ def selftest(report_path):
 
     def keywords():
         assert "Cards" in load_keywords()
+        assert registry.load_config()["search_pages"], "registry.yaml missing"
 
     def history():
         os.environ["TILLSCOUT_HOME"] = tempfile.mkdtemp()

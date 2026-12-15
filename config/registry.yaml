@@ -1,0 +1,12 @@
+# Where TillScout looks a business up in the Registrar General's (ORC) register of companies and businesses.
+# The portal's address and layout can change. Edit this file (Settings > Edit registry search) if it does.
+name: Registrar General's Department (ORC), Ghana
+# Pages with a search box. TillScout opens each in a hidden browser, types the business name, presses Enter,
+# and Cogni's image model reads the results. A page that shows a security check is left for a person.
+search_pages:
+  - https://orc.gov.gh/
+  - https://egovonline.orc.gov.gh/
+# Public pages on these sites that name the business are also collected through a web search.
+web_search_sites:
+  - orc.gov.gh
+  - rgd.gov.gh

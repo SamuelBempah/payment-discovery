@@ -324,6 +324,10 @@ def assess_residency(profile, info=None):
         add(target, 2, "Accepts Ghana mobile money")
     if profile.get("ghana_language"):
         add(target, 1, "Written for a Ghanaian audience")
+    registry = profile.get("registry") or {}
+    if registry.get("best"):
+        best = registry["best"]
+        add(res, 4, f"Found in the Registrar General's register as {best['name']}" + (f" (No. {best['registration_number']})" if best.get("registration_number") else ""))
     ai = profile.get("ai") or {}
     ai_country = country_of(ai.get("country", "") or "")
     if ai_country == "Ghana":
@@ -378,6 +382,30 @@ def build(pages, info=None, company_name="", payments=None):
     return profile
 
 
+def apply_registry(profile, registry, info=None):
+    """Add the Registrar General search to the profile; a close name match is strong evidence of a Ghana registration."""
+    if not registry:
+        return profile
+    profile["registry"] = registry
+    best = registry.get("best")
+    if best:
+        if best.get("registration_number") and best["registration_number"] not in profile["registration_numbers"]:
+            profile["registration_numbers"].append(best["registration_number"])
+        if best["name"].lower() not in {n["name"].lower() for n in profile["legal_names"]}:
+            profile["legal_names"].insert(0, {"name": best["name"], "page": registry.get("search_url", ""), "quote": "Registrar General's register"})
+        have = {p["name"].lower() for p in profile["people"]}
+        for director in best.get("directors") or []:
+            name = str((director or {}).get("name", "")).strip()
+            if name and name.lower() not in have:
+                have.add(name.lower())
+                profile["people"].append({"name": name, "role": str(director.get("role", "")) or "Listed in the register", "page": registry.get("search_url", ""),
+                                          "quote": "Registrar General's register", "registry": True})
+        if best.get("address") and not any(best["address"][:25].lower() in l["text"].lower() for l in profile["locations"]):
+            profile["locations"].append({"text": best["address"], "country": "Ghana", "page": registry.get("search_url", ""), "gps": "", "registry": True})
+    profile["residency"] = assess_residency(profile, info)
+    return profile
+
+
 def apply_ai(profile, ai, info=None):
     """Merge Cogni's research (checked claims win) into the profile and re-assess residency."""
     if not ai or not ai.get("used"):
@@ -423,8 +451,23 @@ VISION_INSTRUCTION = (
 IMAGE_KINDS = ("contact", "about", "team", "legal", "locations")
 
 
-def run(website, company_name, pages, max_pages=40, use_browser=True, progress=None, should_stop=None, see=None,
-        cogni_review=None, lookup=None, crawl_fn=None, payments=None, read_images=None):
+def _fetch_image(url, limit=4_000_000):
+    import httpx
+    from .fetcher import USER_AGENT, can_fetch
+    try:
+        if not can_fetch(url):
+            return b""
+        response = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=15, follow_redirects=True)
+        if response.status_code == 200 and response.headers.get("content-type", "").startswith("image/") and 3000 < len(response.content) <= limit:
+            return response.content
+    except Exception:
+        pass
+    return b""
+
+
+def run(website, company_name, pages, max_pages=120, use_browser=True, progress=None, should_stop=None, see=None,
+        cogni_review=None, lookup=None, crawl_fn=None, payments=None, read_images=None, registry_fn=None, image_fetch=None,
+        max_seconds=420):
     """The whole profile for one site. Every dependency is passed in so the app (and the tests) choose them."""
     from . import crawl as crawler, domaininfo, vision
     emit = progress or (lambda message: None)
@@ -438,7 +481,8 @@ def run(website, company_name, pages, max_pages=40, use_browser=True, progress=N
     if stopped():
         return None
     emit("Crawling the whole site (contact, about, team, legal, shipping, payment pages)")
-    crawled, skipped = crawl_fn(website, max_pages=max_pages, use_browser=use_browser, progress=emit, should_stop=stopped, existing=pages)
+    crawled, skipped = crawl_fn(website, max_pages=max_pages, use_browser=use_browser, progress=emit, should_stop=stopped, existing=pages,
+                                max_seconds=max_seconds)
     profile = build(crawled, info, company_name, payments)
 
     image_pages = []
@@ -460,12 +504,52 @@ def run(website, company_name, pages, max_pages=40, use_browser=True, progress=N
             profile = build(crawled + image_pages, info, company_name, payments)
             profile["image_text"] = [{"page": p["url"], "text": p["text"][:1200]} for p in image_pages]
 
+    if see and crawled and not stopped():  # words inside banner, flyer, price-list and team pictures
+        from .crawl import image_urls
+        fetch_image = image_fetch or _fetch_image
+        picked = []
+        for page in crawled[:40]:
+            for url in image_urls(page["html"], page["url"], limit=3):
+                if url not in picked:
+                    picked.append(url)
+        texts = []
+        for url in picked[:8]:
+            if stopped():
+                break
+            data = fetch_image(url)
+            if not data:
+                continue
+            emit(f"Cogni is reading a picture: {url[-60:]}")
+            try:
+                text = (see(data, VISION_INSTRUCTION) or "").strip()
+            except Exception:
+                continue
+            if len(text) > 25:
+                texts.append({"url": url + "#picture", "html": vision.as_page(text), "source": "company website", "kind": "image", "text": text})
+        if texts:
+            image_pages += texts
+            profile = build(crawled + image_pages, info, company_name, payments)
+            profile["image_text"] = [{"page": p["url"], "text": p["text"][:1200]} for p in image_pages]
+
+    if registry_fn and not stopped():
+        emit("Searching the Registrar General's register")
+        tried, registry = [], None
+        for candidate in [n["name"] for n in profile["legal_names"][:1]] + [company_name, profile.get("trading_name", "")]:
+            if candidate and candidate.lower() not in tried:
+                tried.append(candidate.lower())
+                registry = registry_fn(candidate)
+                if registry and registry.get("best") or len(tried) >= 2 or (registry and registry.get("needs_person")):
+                    break
+        profile = apply_registry(profile, registry, info)
+
     if cogni_review and not stopped():
         emit("Cogni deep dive on who owns it, where it is and how it is registered")
         known = (f"domain {info.get('domain')}; registrar {info.get('registrar') or 'unknown'}; registered {info.get('registered') or 'unknown'}; "
                  f"TillScout found: names {[n['name'] for n in profile['legal_names']][:3]}; people {[p['name'] + ' (' + p['role'] + ')' for p in profile['people']][:5]}; "
                  f"addresses {[l['text'][:80] for l in profile['locations']][:3]}; phones {profile['phones'][:3]}; emails {profile['emails'][:3]}; "
-                 f"registration numbers {profile['registration_numbers'][:3]}; residency indicator: {profile['residency']['verdict']}")
+                 f"registration numbers {profile['registration_numbers'][:3]}; "
+                 f"Registrar General search: {((profile.get('registry') or {}).get('best') or {}).get('name') or 'no close match found by TillScout (check it yourself)'}; "
+                 f"residency indicator: {profile['residency']['verdict']}")
         profile = apply_ai(profile, cogni_review(known), info)
 
     profile["domain_info"] = info

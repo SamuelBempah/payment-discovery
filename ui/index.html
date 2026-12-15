@@ -20,7 +20,7 @@
       <circle class="sp-dot" cx="32" cy="32" r="7" fill="var(--signal)"/>
     </svg>
     <div class="splash-word">TillScout</div>
-    <div class="splash-tag mono">PAYMENT CHANNEL DISCOVERY</div>
+    <div class="splash-tag mono">E-COMMERCE CRAWLER FOR GRA</div>
   </div>
 </div>
 <div class="shell">
@@ -35,7 +35,7 @@
       <span class="brand-name">TillScout</span>
     </div>
     <nav class="nav">
-      <button class="nav-btn is-active" data-view="scan"><span class="nav-ico">&#9678;</span>Investigate</button>
+      <button class="nav-btn is-active" data-view="scan"><span class="nav-ico">&#9678;</span>Crawler</button>
       <button class="nav-btn" data-view="bulk"><span class="nav-ico">&#9776;</span>Website list</button>
       <button class="nav-btn" data-view="tiktok"><span class="nav-ico">&#9835;</span>TikTok</button>
       <button class="nav-btn" data-view="history"><span class="nav-ico">&#9636;</span>History</button>
@@ -68,9 +68,9 @@
     <section id="view-scan" class="view">
 
       <div id="st-idle" class="stage hero">
-        <p class="eyebrow mono">PAYMENT CHANNEL DISCOVERY</p>
-        <h1>How does this organisation<br>get paid?</h1>
-        <p class="lede">Type a company name. TillScout finds its website, reads the pages that talk about payment, checks public sources, and shows every payment method with the evidence behind it.</p>
+        <p class="eyebrow mono">E-COMMERCE CRAWLER FOR GRA</p>
+        <h1>Who is behind this<br>online business?</h1>
+        <p class="lede">Type a company name. TillScout finds its website and crawls every page it can: who owns or runs it, where it is, how to reach it, how it is registered (including the Registrar General's register), whether it looks resident in Ghana, and how it takes payment. Every finding shows the page and the words it came from.</p>
         <form id="scan-form" class="finder" autocomplete="off">
           <input id="company" class="input input-lg" type="text" placeholder="Company name, e.g. Jumia Ghana" spellcheck="false" autofocus>
           <button class="btn btn-signal btn-lg" type="submit">Find website</button>
@@ -94,21 +94,21 @@
         <div id="cand-list" class="cand-list"></div>
         <div class="row-actions">
           <button id="cand-back" class="btn btn-ghost" type="button">Back</button>
-          <button id="cand-go" class="btn btn-signal" type="button">Investigate this site</button>
+          <button id="cand-go" class="btn btn-signal" type="button">Crawl this site</button>
         </div>
       </div>
 
       <div id="st-running" class="stage narrow" hidden>
-        <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>INVESTIGATING<span class="elapsed" id="elapsed">0:00</span></p>
+        <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>CRAWLING<span class="elapsed" id="elapsed">0:00</span></p>
         <h2 id="run-title">Working…</h2>
         <p class="muted mono" id="run-site"></p>
         <ol class="steps" id="steps">
           <li data-stage="site"><span class="dot"></span>Open the website</li>
-          <li data-stage="pages"><span class="dot"></span>Read payment-related pages</li>
+          <li data-stage="pages"><span class="dot"></span>Read the key pages</li>
           <li data-stage="search"><span class="dot"></span>Check public sources</li>
-          <li data-stage="score"><span class="dot"></span>Score the evidence</li>
+          <li data-stage="score"><span class="dot"></span>Match payment wording</li>
           <li data-stage="ai" id="step-ai" hidden><span class="dot"></span>Cogni deep dive (searches and reads more)</li>
-          <li data-stage="profile"><span class="dot"></span>Business profile: owner, locations, residency</li>
+          <li data-stage="profile"><span class="dot"></span>Crawl everything: owner, locations, registry, residency</li>
         </ol>
         <div class="bar"><div class="bar-fill" id="bar"></div></div>
         <div class="log mono" id="log" aria-live="polite"></div>
@@ -190,7 +190,7 @@
     <!-- ============ HISTORY ============ -->
     <section id="view-history" class="view" hidden>
       <div class="stage wide">
-        <p class="eyebrow mono">PREVIOUS INVESTIGATIONS</p>
+        <p class="eyebrow mono">PREVIOUS CRAWLS</p>
         <h2>History</h2>
         <div id="history-list"></div>
       </div>
@@ -204,8 +204,8 @@
 
         <div class="card setting">
           <div>
-            <h3>Pages to read per website</h3>
-            <p class="muted">More pages find more evidence but take longer.</p>
+            <h3>Pages for the payment check</h3>
+            <p class="muted">The key pages read for payment wording. The full crawl below reads far more.</p>
           </div>
           <div class="slider">
             <input id="set-pages" type="range" min="3" max="40" step="1">
@@ -246,6 +246,27 @@
             <button id="ai-disconnect" class="btn btn-ghost" type="button" hidden>Disconnect</button>
             <label class="switch" title="Use Cogni in every investigation"><input id="set-ai" type="checkbox"><span></span></label>
           </div>
+        </div>
+
+        <div class="card setting">
+          <div>
+            <h3>Pages to crawl per site</h3>
+            <p class="muted">The full crawl follows every link and the site's sitemap, most informative pages first, four at a time. More pages leave fewer corners unread but take longer.</p>
+            <div class="ai-limit"><label for="set-crawl-min">Time limit per crawl</label>
+              <input id="set-crawl-min" type="range" min="1" max="30" step="1"><span id="set-crawl-min-val" class="mono"></span></div>
+          </div>
+          <div class="slider">
+            <input id="set-crawl-pages" type="range" min="20" max="500" step="10">
+            <span id="set-crawl-pages-val" class="mono"></span>
+          </div>
+        </div>
+
+        <div class="card setting">
+          <div>
+            <h3>Registrar General search</h3>
+            <p class="muted">Where TillScout looks a business up in the Registrar General's (ORC) register. If the portal's address changes, edit the list, save, and run again.</p>
+          </div>
+          <button id="set-registry" class="btn btn-ghost" type="button">Edit registry search</button>
         </div>
 
         <div class="card setting">
