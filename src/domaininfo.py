@@ -13,7 +13,6 @@ import httpx
 import tldextract
 from bs4 import BeautifulSoup
 
-from . import browsers
 from .discover import find_links
 from .fetcher import USER_AGENT, can_fetch, get_page, looks_empty
 
@@ -49,7 +48,7 @@ GH_PLACES = ("accra", "kumasi", "tema", "takoradi", "tamale", "cape coast", "sun
 
 def _get(url, **kwargs):
     return httpx.get(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}, timeout=TIMEOUT,
-                     follow_redirects=True, proxy=browsers.http_proxy(), **kwargs)
+                     follow_redirects=True, **kwargs)
 
 
 def registered_domain(text):
@@ -386,8 +385,7 @@ def front_page(domain, use_browser=True):
         try:
             if not can_fetch(url):
                 return "", url, {}, "robots.txt does not allow reading this site"
-            response = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, follow_redirects=True,
-                                 proxy=browsers.http_proxy())
+            response = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, follow_redirects=True)
             if response.status_code == 200:
                 html, final = response.text, str(response.url)
                 if use_browser and looks_empty(html):

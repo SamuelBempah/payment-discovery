@@ -540,7 +540,6 @@ async function loadSettings() {
   $("#set-ai-min").value = settings.ai_minutes || 8;
   $("#set-ai-min-val").textContent = (settings.ai_minutes || 8) + " min";
   refreshAi();
-  loadBrowserChoices(settings);
   $("#set-dir").textContent = info.data_dir;
   if (!$("#upd-status").textContent) setUpdateStatus("Running v" + info.version + ".");
 }
@@ -557,70 +556,11 @@ function queueSave() {
       auto_update: $("#set-autoupdate").checked,
       ai_review: $("#set-ai").checked,
       ai_images: $("#set-ai-images").checked,
-      browser: $("#set-browser-choice").value === "__pick" ? browserState.browser : $("#set-browser-choice").value,
-      browser_path: browserState.path,
-      proxy: $("#set-proxy").value.trim(),
-      browser_visible: $("#set-browser-visible").checked,
       ai_minutes: Number($("#set-ai-min").value),
     });
     showSaveStatus("saved");
     refreshAi();
   }, 350);
-}
-
-/* ---------- browser and connection ---------- */
-const browserState = { browser: "auto", path: "" };
-
-async function loadBrowserChoices(settings) {
-  const info = await api().browser_options();
-  const select = $("#set-browser-choice");
-  browserState.browser = info.browser;
-  browserState.path = info.path || "";
-  select.replaceChildren(
-    h("option", { value: "auto", text: "Automatic (" + info.using + ")" }),
-    info.installed.map((b) => h("option", { value: b.id, text: b.name })),
-    h("option", { value: "custom", text: info.path ? "Other: " + info.path.split(/[\\/]/).pop() : "Other browser…" }),
-  );
-  select.value = info.browser;
-  $("#set-proxy").value = info.proxy || "";
-  $("#set-browser-visible").checked = !!info.visible;
-}
-
-async function onBrowserChoice() {
-  const select = $("#set-browser-choice");
-  if (select.value === "custom") {
-    const out = await api().browser_pick_file();
-    if (!out.ok) { loadBrowserChoices(); return; }
-    browserState.browser = "custom"; browserState.path = out.path;
-    loadBrowserChoices();
-    return;
-  }
-  browserState.browser = select.value;
-  queueSave();
-}
-
-async function testBrowser(button) {
-  const out = await withBusy(button, "Testing…", () => api().browser_test());
-  $("#browser-test-out").textContent = out.error && !out.browser
-    ? out.error
-    : out.ok ? out.browser + " reached the internet as " + out.ip + ". TikTok: " + out.tiktok + "."
-    : out.browser + " could not connect: " + out.error;
-}
-
-async function setupBrowser(button) {
-  await save_now();
-  const out = await withBusy(button, "Opening…", () => api().browser_setup());
-  toast(out.ok ? out.name + " opened. Sign in to your VPN there, then close it." : (out.error || "Could not open the browser."));
-}
-
-async function save_now() {
-  clearTimeout(saveTimer);
-  await api().update_settings({
-    max_pages: Number($("#set-pages").value), use_browser: $("#set-browser").checked, auto_update: $("#set-autoupdate").checked,
-    ai_review: $("#set-ai").checked, ai_images: $("#set-ai-images").checked, ai_minutes: Number($("#set-ai-min").value),
-    browser: browserState.browser, browser_path: browserState.path, proxy: $("#set-proxy").value.trim(),
-    browser_visible: $("#set-browser-visible").checked,
-  });
 }
 
 /* ---------- Cogni AI review ---------- */
@@ -736,11 +676,6 @@ function wire() {
   $("#set-autoupdate").addEventListener("change", queueSave);
   $("#set-ai").addEventListener("change", queueSave);
   $("#set-ai-images").addEventListener("change", queueSave);
-  $("#set-browser-choice").addEventListener("change", onBrowserChoice);
-  $("#set-proxy").addEventListener("input", queueSave);
-  $("#set-browser-visible").addEventListener("change", queueSave);
-  $("#browser-test").addEventListener("click", (e) => testBrowser(e.currentTarget));
-  $("#browser-setup").addEventListener("click", (e) => setupBrowser(e.currentTarget));
   $("#set-ai-min").addEventListener("input", queueSave);
   $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
   $("#ai-disconnect").addEventListener("click", async () => { await api().cogni_disconnect(); refreshAi(); });

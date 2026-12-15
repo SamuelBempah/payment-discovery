@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import browsers, bulk, domaininfo, engine, export, storage, tiktok, updater
+from src import bulk, domaininfo, engine, export, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import cogni, windowstate
@@ -51,32 +51,7 @@ class Api:
         return load_settings()
 
     def update_settings(self, values):
-        saved = save_settings(values)
-        browsers.configure(saved)
-        return saved
-
-    # ---- browser and connection ----------------------------------------------------
-    def browser_options(self):
-        settings = load_settings()
-        return {"installed": browsers.installed(), "browser": settings["browser"], "path": settings["browser_path"],
-                "proxy": settings["proxy"], "visible": settings["browser_visible"], "using": browsers.chosen()[1]}
-
-    def browser_pick_file(self):
-        chosen = self._dialog("OPEN", file_types=("Browser programs (*.exe)", "All files (*.*)"))
-        if not chosen:
-            return {"ok": False, "cancelled": True}
-        path = chosen if isinstance(chosen, str) else chosen[0]
-        saved = save_settings({**load_settings(), "browser": "custom", "browser_path": path})
-        browsers.configure(saved)
-        return {"ok": True, "path": path}
-
-    def browser_test(self):
-        if self._busy():
-            return {"ok": False, "error": "Wait for the current run to finish."}
-        return browsers.test_connection()
-
-    def browser_setup(self):
-        return browsers.open_for_setup()
+        return save_settings(values)
 
     # ---- investigation --------------------------------------------------
     def search_candidates(self, name):
@@ -450,7 +425,6 @@ def selftest(report_path):
         assert domaininfo.registered_domain("https://shop.example.com.gh/x") == "example.com.gh"
         assert tiktok.ghana_signals("Accra delivery")
         from src import vision  # noqa: F401
-        assert browsers.chosen()
 
     check("domain lookup and TikTok modules", new_modules)
     check("app icon bundled", icon_file)
@@ -489,7 +463,6 @@ def main():
     import webview
 
     api = Api()
-    browsers.configure(load_settings())
     saved = windowstate.load()
     try:
         screens = list(webview.screens)

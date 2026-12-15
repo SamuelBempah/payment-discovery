@@ -208,20 +208,3 @@ def test_image_reader_failure_never_raises():
         raise RuntimeError("no vision")
     text, error = vision.read_page_images("https://x.com/", broken)
     assert text == "" and "no vision" in error
-
-
-def test_browser_choice_and_proxy(tmp_path, monkeypatch):
-    from src import browsers, settings
-    fake = tmp_path / "brave.exe"
-    fake.write_text("x")
-    browsers.configure({"browser": "custom", "browser_path": str(fake), "proxy": "http://127.0.0.1:8080", "browser_visible": False})
-    assert browsers.chosen() == ("custom", "brave.exe", str(fake))
-    options = browsers.launch_kwargs()
-    assert options["executable_path"] == str(fake) and options["proxy"] == {"server": "http://127.0.0.1:8080"} and options["headless"]
-    assert browsers.http_proxy() == "http://127.0.0.1:8080"
-    browsers.configure({})
-    assert browsers.http_proxy() is None
-    monkeypatch.setenv("TILLSCOUT_HOME", str(tmp_path))
-    saved = settings.save_settings({"browser": "netscape", "proxy": "not a proxy", "browser_visible": 1})
-    assert saved["browser"] == "auto" and saved["proxy"] == "" and saved["browser_visible"] is True
-    assert settings.save_settings({"proxy": "socks5://127.0.0.1:1080"})["proxy"] == "socks5://127.0.0.1:1080"
