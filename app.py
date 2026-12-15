@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import bulk, domaininfo, engine, export, profile, registry, storage, tiktok, updater
+from src import bulk, domaininfo, engine, export, network, profile, registry, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import cogni, windowstate
@@ -190,11 +190,18 @@ class Api:
             if use_ai:
                 review = lambda known: cogni.profile_review(  # noqa: E731
                     f"{name} ({website})", known, minutes=settings["ai_minutes"], progress=progress, should_stop=stop)
+            deep = settings.get("deep_trace", True)
+            person = None
+            if use_ai and deep:
+                person = lambda who, role, company, known: cogni.person_review(  # noqa: E731
+                    who, role, company, known, minutes=max(2, settings["ai_minutes"] // 2), progress=progress, should_stop=stop)
+            wider = (lambda prof, crawled, company, domain: network.trace(  # noqa: E731
+                prof, crawled, company, domain, progress=progress, should_stop=stop)) if deep else None
             try:
                 return profile.run(website, name, pages, max_pages=settings["crawl_pages"], use_browser=settings["use_browser"],
                                    progress=progress, should_stop=stop, see=see, cogni_review=review, payments=payments,
                                    registry_fn=lambda n: registry.lookup(n, see=see, progress=progress),
-                                   max_seconds=settings["crawl_minutes"] * 60)
+                                   max_seconds=settings["crawl_minutes"] * 60, network_fn=wider, person_fn=person)
             except Exception as error:
                 return {"error": "The business profile could not be built: " + str(error)[:160]}
         return run

@@ -465,9 +465,14 @@ def _fetch_image(url, limit=4_000_000):
     return b""
 
 
+def _trace_summary(network):
+    from .network import summary
+    return summary(network)
+
+
 def run(website, company_name, pages, max_pages=120, use_browser=True, progress=None, should_stop=None, see=None,
         cogni_review=None, lookup=None, crawl_fn=None, payments=None, read_images=None, registry_fn=None, image_fetch=None,
-        max_seconds=420):
+        max_seconds=420, network_fn=None, person_fn=None):
     """The whole profile for one site. Every dependency is passed in so the app (and the tests) choose them."""
     from . import crawl as crawler, domaininfo, vision
     emit = progress or (lambda message: None)
@@ -542,6 +547,15 @@ def run(website, company_name, pages, max_pages=120, use_browser=True, progress=
                     break
         profile = apply_registry(profile, registry, info)
 
+    network = None
+    if network_fn and not stopped():
+        emit("Tracing the owner, linked sites and public mentions")
+        try:
+            network = network_fn(profile, crawled, company_name, info.get("domain", ""))
+        except Exception as error:
+            network = {"error": "The wider trace failed: " + str(error)[:120]}
+        profile["network"] = network
+
     if cogni_review and not stopped():
         emit("Cogni deep dive on who owns it, where it is and how it is registered")
         known = (f"domain {info.get('domain')}; registrar {info.get('registrar') or 'unknown'}; registered {info.get('registered') or 'unknown'}; "
@@ -549,8 +563,19 @@ def run(website, company_name, pages, max_pages=120, use_browser=True, progress=
                  f"addresses {[l['text'][:80] for l in profile['locations']][:3]}; phones {profile['phones'][:3]}; emails {profile['emails'][:3]}; "
                  f"registration numbers {profile['registration_numbers'][:3]}; "
                  f"Registrar General search: {((profile.get('registry') or {}).get('best') or {}).get('name') or 'no close match found by TillScout (check it yourself)'}; "
-                 f"residency indicator: {profile['residency']['verdict']}")
+                 f"residency indicator: {profile['residency']['verdict']}; "
+                 f"wider trace: {_trace_summary(network)}")
         profile = apply_ai(profile, cogni_review(known), info)
+
+    if person_fn and not stopped() and profile["people"]:
+        reviews = []
+        for person in profile["people"][:2]:
+            if stopped():
+                break
+            emit(f"Cogni is researching {person['name']}'s business dealings")
+            reviews.append(person_fn(person["name"], person.get("role", ""), company_name or profile.get("trading_name") or info.get("domain", ""),
+                                     _trace_summary(network)))
+        profile.setdefault("network", {})["person_reviews"] = [r for r in reviews if r]
 
     profile["domain_info"] = info
     profile["crawl"] = {"pages": [{"url": p["url"], "kind": p.get("kind", "other")} for p in crawled], "skipped": len(skipped)}

@@ -81,6 +81,31 @@ def business_rows(biz):
         rows.append(["Business model", m["model"], ", ".join(m["signals"]), ""])
     for s in biz.get("shipping", []):
         rows.append(["Delivery", "", s["quote"], s["page"]])
+    net = biz.get("network") or {}
+    for s in net.get("social", []):
+        rows.append(["Social page", s["platform"], " · ".join(filter(None, [s.get("title", ""), ", ".join(s.get("counts", [])), s.get("description", "")]))[:300], s["url"]])
+    for person in net.get("people", []):
+        for hit in person.get("hits", []):
+            rows.append(["Person in public pages", person["name"], ("Mentions the business. " if hit["linked"] else "Same name only. ") + hit["title"], hit["url"]])
+    for review in net.get("person_reviews", []):
+        for b in review.get("other_businesses", []):
+            rows.append(["Other business (Cogni)", review["person"], f"{b['name']} {b['role']} {b['country']} " + ("checked" if b["verified"] else "unconfirmed"), b["page"]])
+        for i in review.get("interactions", []):
+            rows.append(["Public dealing (Cogni)", review["person"], f"{i['kind']}: {i['with']} {i['what']} " + ("checked" if i["verified"] else "unconfirmed"), i["page"]])
+    for hit in (net.get("related") or {}).get("hits", []):
+        rows.append(["Shares contact details", f"{hit['kind']} {hit['identifier']}", hit["title"], hit["url"]])
+    for t in net.get("trackers", []):
+        rows.append(["Tracking code", t["kind"], t["value"], ""])
+    for m in (net.get("mentions") or {}).get("hits", []):
+        rows.append(["Public mention: " + m["tag"], m["title"], m["snippet"], m["url"]])
+    hist = net.get("history") or {}
+    for key, label in (("former_phones", "Former phone"), ("former_emails", "Former email")):
+        for v in hist.get(key, []):
+            rows.append([label, v, "On an old copy of the site, not on the current one", ""])
+    for p in hist.get("former_people", []):
+        rows.append(["Former person", p["name"], p["role"], ""])
+    for name in (net.get("subdomains") or {}).get("names", []):
+        rows.append(["Subdomain", name, "", ""])
     ai = biz.get("ai") or {}
     for e in ai.get("evidence", []):
         rows.append(["Cogni evidence (checked)", e["claim"], e["quote"], e["page"]])
@@ -160,19 +185,25 @@ def _ai_columns(profile):
 
 
 BIZ_HEADERS = ["Residency indicator", "Residency confidence", "Owners and directors", "Locations", "Company names", "Business model",
-               "Registration / TIN (profile)", "Pages crawled"]
+               "Registration / TIN (profile)", "Pages crawled", "Social pages", "Other sites sharing its contacts", "Complaints or warnings found", "Former contacts (old site copies)"]
 
 
 def biz_columns(biz):
     biz = biz or {}
     if not biz or biz.get("error"):
         return [(biz or {}).get("error", "")] + [""] * (len(BIZ_HEADERS) - 1)
+    net = biz.get("network") or {}
+    hist = net.get("history") or {}
     res = biz.get("residency") or {}
     return [res.get("verdict", ""), res.get("confidence", ""),
             _join(f"{p['name']} ({p['role']})" for p in biz.get("people", [])),
             _join(f"{l['text']} [{l.get('country') or '?'}]" for l in biz.get("locations", [])),
             _join(n["name"] for n in biz.get("legal_names", [])), _join(m["model"] for m in biz.get("business_model", [])),
-            _join(biz.get("registration_numbers", [])), biz.get("pages_read", "")]
+            _join(biz.get("registration_numbers", [])), biz.get("pages_read", ""),
+            _join(f"{s['platform']} {s['url']}" for s in net.get("social", [])),
+            _join(s["domain"] for s in (net.get("related") or {}).get("sites", [])),
+            sum(1 for m in (net.get("mentions") or {}).get("hits", []) if m.get("tag") == "Complaint or warning"),
+            _join((hist.get("former_phones") or []) + (hist.get("former_emails") or []) + [p["name"] for p in hist.get("former_people", [])])]
 
 
 def bulk_table(batch):

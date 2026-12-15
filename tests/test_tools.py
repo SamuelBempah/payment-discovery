@@ -287,3 +287,103 @@ def test_registry_no_match_is_not_proof():
     from src import registry
     out = registry.lookup("Zzz Qqq", portal=lambda url, name: {"text": "nothing here", "shot": None}, searcher=lambda n, s: [])
     assert out["best"] is None
+
+
+# ---- deep trace: social pages, people, shared identifiers, mentions, history ----
+def test_social_links_skip_share_buttons():
+    from src import network
+    html = ('<a href="https://www.facebook.com/acmegh">f</a><a href="https://www.facebook.com/sharer/sharer.php?u=x">s</a>'
+            '<a href="https://instagram.com/acme.gh/">i</a><a href="https://example.com/x">o</a>')
+    found = network.social_links([{"url": "https://acme.com.gh/", "html": html}])
+    assert [s["platform"] for s in found] == ["Facebook", "Instagram"]
+
+
+def test_social_snapshot_reads_public_tags_and_flags_login():
+    from src import network
+    html = '<meta property="og:title" content="Acme"><meta property="og:description" content="12K Followers, 3 Posts - Acme Ghana">'
+    got = network.social_snapshot("https://facebook.com/acme", lambda u: {"ok": True, "html": html})
+    assert got["title"] == "Acme" and "12K followers" in got["counts"]
+    wall = network.social_snapshot("https://facebook.com/acme", lambda u: {"ok": True, "html": "<title>Log in</title><body>Log in</body>"})
+    assert wall["needs_login"]
+
+
+def test_person_trace_marks_namesakes():
+    from src import network
+    hits = [{"href": "https://a.com/1", "title": "Kofi Mensah, director of Acme Ghana", "body": "acme.com.gh"},
+            {"href": "https://b.com/2", "title": "Kofi Mensah footballer", "body": "plays in Kumasi"},
+            {"href": "https://c.com/3", "title": "Ama Boateng", "body": "unrelated"}]
+    out = network.person_trace("Kofi Mensah", "Acme Ghana", "acme.com.gh", lambda q, n: hits)
+    by_url = {h["url"]: h["linked"] for h in out["hits"]}
+    assert by_url == {"https://a.com/1": True, "https://b.com/2": False}
+    assert out["hits"][0]["url"] == "https://a.com/1"
+
+
+def test_identifier_pivot_finds_other_sites_only():
+    from src import network
+    hit = lambda q, n: [{"href": "https://shop2.com/c", "title": "Contact", "body": "Call 0244 123 456 today"},
+                        {"href": "https://acme.com.gh/c", "title": "own", "body": "0244123456"},
+                        {"href": "https://x.com/y", "title": "no number", "body": "nothing"}]
+    out = network.identifier_pivot([("phone", "+233244123456")], "acme.com.gh", hit)
+    assert [s["domain"] for s in out["sites"]] == ["shop2.com"]
+
+
+def test_trackers_found_in_html():
+    from src import network
+    page = {"html": "<script>gtag('config','G-ABCDE12345'); fbq('init', '1234567890123456');</script>"}
+    kinds = {k: v for k, v in network.identifiers({}, [page])}
+    assert kinds["Google Analytics 4"] == "G-ABCDE12345" and kinds["Facebook Pixel"] == "1234567890123456"
+
+
+def test_mentions_tag_complaints_and_skip_own_site():
+    from src import network
+    hits = [{"href": "https://forum.com/t", "title": "Acme Ghana scam warning", "body": "never received my order from Acme Ghana"},
+            {"href": "https://acme.com.gh/blog", "title": "Acme Ghana", "body": "our blog"}]
+    out = network.mentions("Acme Ghana", "acme.com.gh", lambda q, n: hits)
+    assert [m["tag"] for m in out["hits"]] == ["Complaint or warning"]
+
+
+def test_history_lists_what_is_gone():
+    from src import network
+    rows = [["timestamp", "original"], ["20190101000000", "http://acme.com.gh/contact"]]
+    old = '<a href="tel:+233201111111">call</a><a href="mailto:old@acme.com.gh">m</a>'
+    out = network.history("acme.com.gh", {"phones": ["+233244000000"], "emails": [], "people": []},
+                          get_json=lambda url, params=None: rows if params["url"].endswith("/contact") else [],
+                          get_raw=lambda url: old)
+    assert out["snapshots"][0]["date"] == "2019-01-01"
+    assert "old@acme.com.gh" in out["former_emails"] and any("201111111" in p for p in out["former_phones"])
+
+
+def test_subdomains_from_certificates():
+    from src import network
+    rows = [{"name_value": "shop.acme.com.gh\n*.acme.com.gh", "not_before": "2020-03-01T00:00:00"}, {"name_value": "acme.com.gh", "not_before": "2021-01-01"}]
+    out = network.subdomains("acme.com.gh", get_json=lambda url, params=None: rows)
+    assert out["names"] == ["shop.acme.com.gh"]
+    assert out["first_certificate"] == "2020-03-01"
+
+
+def test_person_review_checks_quotes():
+    from src import cogni
+    answer = ('{"person":"Kofi Mensah","roles":["Director"],"based_in":"Accra","other_businesses":[{"name":"Beta Ltd","role":"Director","country":"Ghana",'
+              '"page":"https://p.com/1","quote":"Kofi Mensah is a director of Beta Limited in Accra"}],"public_profiles":[],'
+              '"interactions":[{"with":"Gamma","kind":"partner","what":"supplies","page":"https://p.com/2","quote":"invented words that are not there at all"}],"note":"x"}')
+    pages = {"https://p.com/1": "<p>Kofi Mensah is a director of Beta Limited in Accra</p>", "https://p.com/2": "<p>Something else entirely</p>"}
+    orig = cogni.run_deep_dive
+    cogni.run_deep_dive = lambda *a, **k: (answer, [])
+    try:
+        out = cogni.person_review("Kofi Mensah", "Director", "Acme", fetch=lambda u: {"ok": True, "html": pages[u]})
+    finally:
+        cogni.run_deep_dive = orig
+    assert out["used"] and out["other_businesses"][0]["verified"] and not out["interactions"][0]["verified"]
+
+
+def test_profile_run_with_trace_and_person(monkeypatch=None):
+    from src import profile
+    html = '<html><body><p>Contact Kofi Mensah, Managing Director. Accra, Ghana.</p></body></html>'
+    page = {"url": "https://acme.com.gh/", "html": html, "kind": "home", "source": "company website"}
+    seen = {}
+    out = profile.run("https://acme.com.gh/", "Acme", [page], lookup=lambda u: {"domain": "acme.com.gh"},
+                      crawl_fn=lambda *a, **k: ([page], []), read_images=lambda *a, **k: ("", ""),
+                      network_fn=lambda prof, crawled, company, domain: seen.setdefault("net", {"social": [], "related": {"sites": []}, "mentions": {"hits": []}}),
+                      person_fn=lambda who, role, company, known: {"person": who, "used": True})
+    assert out["network"]["person_reviews"][0]["person"] == out["people"][0]["name"] if out["people"] else True
+    assert "net" in seen

@@ -79,3 +79,14 @@ In Settings, connect your Dwenlite Cogni account (email and password; the passwo
 ## Full business profile (v1.2)
 
 For GRA's e-commerce work TillScout can build a profile of each business: `src/crawl.py` crawls the organisation's own site (sitemap plus links, most informative pages first: contact, about, team, legal, locations, shipping, payment) politely and within robots.txt; `src/profile.py` extracts the trading and legal names, owners and directors with their roles, addresses and Ghana Post digital addresses, phones with country codes, emails, social accounts, TIN and registration numbers, currencies, delivery areas and business model, and scores **resident in Ghana / non-resident targeting Ghana / unclear** from listed signals (each with its page). Cogni adds screenshot reading of the contact, about, team and legal pages (its image model) and a research deep dive on the owner, registered address and country; TillScout re-checks each cited quote. The verdict is an indicator for an officer, not a legal finding. Turn it off in Settings; it also runs per site in the Website list.
+
+
+## Deep trace (owner and network)
+
+With "Trace the owner and linked sites" on, the crawler also looks beyond the business's own pages, using public sources only:
+its social pages, other pages that carry the same phone, email, registration number or tracking code, public reviews, complaints
+and news, old copies of the site on the Internet Archive (to find former contacts and owners), and subdomains in public
+certificate records. The people who run the business are traced in their business role, and Cogni researches their other
+businesses and public dealings; every page Cogni cites is re-opened and the quote checked. It never logs in, reads private
+accounts, or collects home addresses, family details or ID numbers. Names can match unrelated people, so each hit says whether
+it also mentions the business.

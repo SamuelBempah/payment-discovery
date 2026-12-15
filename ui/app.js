@@ -541,6 +541,7 @@ async function loadSettings() {
   $("#set-ai").checked = settings.ai_review !== false;
   $("#set-ai-images").checked = settings.ai_images !== false;
   $("#set-full-profile").checked = settings.full_profile !== false;
+  $("#set-deep-trace").checked = settings.deep_trace !== false;
   $("#set-crawl-pages").value = settings.crawl_pages || 120;
   $("#set-crawl-pages-val").textContent = settings.crawl_pages || 120;
   $("#set-crawl-min").value = settings.crawl_minutes || 7;
@@ -567,6 +568,7 @@ function queueSave() {
       ai_review: $("#set-ai").checked,
       ai_images: $("#set-ai-images").checked,
       full_profile: $("#set-full-profile").checked,
+      deep_trace: $("#set-deep-trace").checked,
       crawl_pages: Number($("#set-crawl-pages").value),
       crawl_minutes: Number($("#set-crawl-min").value),
       ai_minutes: Number($("#set-ai-min").value),
@@ -691,6 +693,7 @@ function wire() {
   $("#set-ai").addEventListener("change", queueSave);
   $("#set-ai-images").addEventListener("change", queueSave);
   $("#set-full-profile").addEventListener("change", queueSave);
+  $("#set-deep-trace").addEventListener("change", queueSave);
   $("#set-crawl-pages").addEventListener("input", queueSave);
   $("#set-crawl-min").addEventListener("input", queueSave);
   $("#set-registry").addEventListener("click", () => api().open_registry_config());

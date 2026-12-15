@@ -3,7 +3,7 @@ import os
 
 from .paths import data_dir
 
-DEFAULTS = {"max_pages": 20, "use_browser": True, "auto_update": True, "ai_review": True, "ai_minutes": 8, "ai_images": True, "full_profile": True, "crawl_pages": 120, "crawl_minutes": 7}
+DEFAULTS = {"max_pages": 20, "use_browser": True, "auto_update": True, "ai_review": True, "ai_minutes": 8, "ai_images": True, "full_profile": True, "crawl_pages": 120, "crawl_minutes": 7, "deep_trace": True}
 
 
 def _file():
@@ -29,6 +29,7 @@ def _clean(values):
         except (TypeError, ValueError):
             pass
     cleaned["full_profile"] = bool(values.get("full_profile", DEFAULTS["full_profile"]))
+    cleaned["deep_trace"] = bool(values.get("deep_trace", DEFAULTS["deep_trace"]))
     cleaned["ai_images"] = bool(values.get("ai_images", DEFAULTS["ai_images"]))
     return cleaned
 

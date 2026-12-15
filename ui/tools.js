@@ -114,6 +114,49 @@ window.Tools = (() => {
       (biz.map_links || []).map((m) => h("div", {}, extLink(m, "Map link")))));
     if ((biz.shipping || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Delivery and shipping" }),
       biz.shipping.map((s) => h("div", { class: "quote" }, "“" + s.quote + "” ", extLink(s.page, "source")))));
+    const net = biz.network;
+    if (net && net.error) kids.push(h("p", { class: "muted", text: net.error }));
+    else if (net) {
+      const hitRow = (x, extra) => h("div", { class: "quote" }, extLink(x.url, x.title || x.url), " ", h("span", { class: "muted mono", text: x.kind || x.site_kind || "" }),
+        extra || null, x.snippet ? h("div", { class: "muted", text: x.snippet }) : null);
+      kids.push(h("div", {}, h("div", { class: "sub-h", text: "Public social pages" }),
+        (net.social || []).length ? net.social.map((s) => h("div", { class: "quote" }, h("b", { text: s.platform + "  " }), extLink(s.url),
+          s.counts && s.counts.length ? h("span", { class: "muted", text: "  " + s.counts.join(" · ") }) : null,
+          s.description ? h("div", { class: "muted", text: s.description }) : (s.needs_login ? h("div", { class: "muted", text: "Needs a login to read: only the link is recorded." }) : null)))
+          : h("p", { class: "muted", text: "The site links to no social pages." })));
+      (net.people || []).forEach((p) => kids.push(h("div", {}, h("div", { class: "sub-h", text: "In public pages: " + p.name + (p.role ? " (" + p.role + ")" : "") }),
+        p.hits.length ? p.hits.map((x) => hitRow(x, h("span", { class: "ai-tag mono", text: x.linked ? "MENTIONS THE BUSINESS" : "SAME NAME ONLY" }))) : h("p", { class: "muted", text: "Nothing public was found." }),
+        h("p", { class: "muted", text: p.note }))));
+      (net.person_reviews || []).forEach((r) => kids.push(h("div", {}, h("div", { class: "sub-h", text: "Cogni on " + r.person }),
+        r.error ? h("p", { class: "muted", text: r.error }) : null,
+        r.based_in ? h("p", { class: "muted", text: "Appears to be based in: " + r.based_in }) : null,
+        (r.other_businesses || []).map((b) => h("div", { class: "quote" }, h("b", { text: b.name }), " " + [b.role, b.country].filter(Boolean).join(" · ") + " ", b.page ? extLink(b.page, "source") : null,
+          h("span", { class: "ai-tag mono", text: b.verified ? "CHECKED" : "UNCONFIRMED" }))),
+        (r.interactions || []).map((i) => h("div", { class: "quote" }, h("b", { text: i.kind + ": " }), i.with + (i.what ? ", " + i.what : "") + " ", i.page ? extLink(i.page, "source") : null,
+          h("span", { class: "ai-tag mono", text: i.verified ? "CHECKED" : "UNCONFIRMED" }))),
+        (r.profiles || []).map((p) => h("div", {}, h("span", { class: "muted", text: (p.platform || "Page") + "  " }), extLink(p.url))),
+        r.note ? h("p", { class: "muted", text: r.note }) : null)));
+      const rel = net.related || { sites: [], hits: [] };
+      kids.push(h("div", {}, h("div", { class: "sub-h", text: "Other sites sharing its phone, email or registration number" }),
+        rel.hits.length ? rel.hits.map((x) => hitRow(x, h("span", { class: "muted", text: "  shares " + x.kind + " " + x.identifier }))) : h("p", { class: "muted", text: "No other page was found carrying the same contact details." })));
+      if ((net.trackers || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Tracking codes on the site" }),
+        net.trackers.map((t) => h("div", { class: "quote" }, t.kind + ": ", h("span", { class: "mono", text: t.value }))),
+        h("p", { class: "muted", text: "The same code on another site usually means the same owner. A reverse-ID tool can list those sites." })));
+      const m = net.mentions || { hits: [] };
+      kids.push(h("div", {}, h("div", { class: "sub-h", text: "Public reviews, complaints and news" }),
+        m.hits.length ? m.hits.map((x) => hitRow(x, h("span", { class: "ai-tag mono", text: x.tag.toUpperCase() }))) : h("p", { class: "muted", text: "None found." }),
+        m.note ? h("p", { class: "muted", text: m.note }) : null));
+      const hist = net.history || {};
+      if ((hist.snapshots || []).length || hist.error) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Earlier versions of the site" }),
+        (hist.snapshots || []).map((s) => h("div", {}, h("span", { class: "muted", text: s.date + "  " + s.path + "  " }), extLink(s.url, "open copy"))),
+        (hist.former_phones || []).length ? h("p", {}, "Phones on old copies but not now: ", h("span", { class: "mono", text: hist.former_phones.join(", ") })) : null,
+        (hist.former_emails || []).length ? h("p", {}, "Emails on old copies but not now: ", h("span", { class: "mono", text: hist.former_emails.join(", ") })) : null,
+        (hist.former_people || []).length ? h("p", {}, "People named on old copies but not now: " + hist.former_people.map((p) => p.name + (p.role ? " (" + p.role + ")" : "")).join(", ")) : null,
+        hist.error ? h("p", { class: "muted", text: hist.error }) : null));
+      const sub = net.subdomains || {};
+      if ((sub.names || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Subdomains in public certificate records" + (sub.first_certificate ? " (first certificate " + sub.first_certificate + ")" : "") }),
+        h("p", { class: "mono", text: sub.names.join("  ") })));
+    }
     const reg = biz.registry;
     if (reg) {
       const rows = (reg.matches || []).slice(0, 6);
