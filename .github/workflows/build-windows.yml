@@ -81,7 +81,9 @@ jobs:
           & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" "/DAppVersion=$v" installer.iss
         continue-on-error: true
       - uses: actions/upload-artifact@v4
+        continue-on-error: true  # the release below is the real copy; a full artifact quota must not stop it
         with:
+          retention-days: 1
           name: TillScout-Windows
           path: |
             dist/TillScout.exe
@@ -89,7 +91,9 @@ jobs:
             Output/TillScout-Setup.exe
       - uses: actions/upload-artifact@v4
         if: always()
+        continue-on-error: true
         with:
+          retention-days: 1
           name: smoke-screenshot
           path: smoke.png
           if-no-files-found: ignore
