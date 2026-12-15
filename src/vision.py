@@ -5,7 +5,8 @@ import html as html_lib
 
 from playwright.sync_api import sync_playwright
 
-from .fetcher import can_fetch, launch_browser
+from . import browsers
+from .fetcher import can_fetch
 
 SLICE_HEIGHT = 1800
 WIDTH = 1280
@@ -23,9 +24,8 @@ def screenshots(url, slices=2, timeout=40):
     if not can_fetch(url):
         return [], "Blocked by robots.txt"
     try:
-        with sync_playwright() as playwright:
-            browser = launch_browser(playwright)
-            page = browser.new_page(viewport={"width": WIDTH, "height": 900})
+        with sync_playwright() as playwright, browsers.session(playwright, {"width": WIDTH, "height": 900}) as context:
+            page = context.new_page()
             page.goto(url, timeout=timeout * 1000, wait_until="load")
             try:
                 page.wait_for_load_state("networkidle", timeout=9000)
@@ -43,7 +43,6 @@ def screenshots(url, slices=2, timeout=40):
                 shots.append(page.screenshot(type="jpeg", quality=60, full_page=True,
                                              clip={"x": 0, "y": max(height - SLICE_HEIGHT, SLICE_HEIGHT), "width": WIDTH,
                                                    "height": min(SLICE_HEIGHT, height - SLICE_HEIGHT)}))
-            browser.close()
         return shots, ""
     except Exception as error:
         return [], f"Screenshot failed: {str(error)[:120]}"

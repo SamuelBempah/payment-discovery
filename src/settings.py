@@ -3,7 +3,8 @@ import os
 
 from .paths import data_dir
 
-DEFAULTS = {"max_pages": 20, "use_browser": True, "auto_update": True, "ai_review": True, "ai_minutes": 8, "ai_images": True}
+DEFAULTS = {"max_pages": 20, "use_browser": True, "auto_update": True, "ai_review": True, "ai_minutes": 8, "ai_images": True,
+            "browser": "auto", "browser_path": "", "proxy": "", "browser_visible": False}
 
 
 def _file():
@@ -23,6 +24,12 @@ def _clean(values):
     except (TypeError, ValueError):
         pass
     cleaned["ai_review"] = bool(values.get("ai_review", DEFAULTS["ai_review"]))
+    browser = str(values.get("browser", "auto"))
+    cleaned["browser"] = browser if browser in ("auto", "edge", "chrome", "brave", "opera", "vivaldi", "custom") else "auto"
+    cleaned["browser_path"] = str(values.get("browser_path", ""))[:400]
+    proxy = str(values.get("proxy", "")).strip()[:200]
+    cleaned["proxy"] = proxy if proxy.lower().startswith(("http://", "https://", "socks5://", "socks4://")) else ""
+    cleaned["browser_visible"] = bool(values.get("browser_visible", False))
     cleaned["ai_images"] = bool(values.get("ai_images", DEFAULTS["ai_images"]))
     return cleaned
 

@@ -157,14 +157,11 @@ def _needs_person(text):
 
 
 def _open_context(playwright, profile_dir, headless=True):
-    last = None
-    for options in ({"channel": "msedge"}, {"channel": "chrome"}, {}):
-        try:
-            return playwright.chromium.launch_persistent_context(
-                profile_dir, headless=headless, viewport={"width": 1280, "height": 900}, locale="en-GH", **options)
-        except Exception as error:
-            last = error
-    raise last
+    """TikTok's own saved browser profile (so a login or check survives), in the browser chosen in Settings."""
+    from . import browsers
+    path = browsers.profile_dir("tiktok")
+    return playwright.chromium.launch_persistent_context(
+        path, viewport={"width": 1280, "height": 900}, locale="en-GH", **browsers.launch_kwargs(headless=headless))
 
 
 def goto_with_retry(page, url, tries=3, timeout=45000):
