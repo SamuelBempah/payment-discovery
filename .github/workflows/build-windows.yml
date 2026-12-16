@@ -37,7 +37,7 @@ jobs:
         run: >
           pyinstaller --onefile --windowed --name TillScout
           --icon assets/tillscout.ico --add-data "assets;assets" --add-data "ui;ui" --add-data "config;config" --add-data "update_source.json;."
-          --collect-all playwright --collect-all webview --collect-all ddgs --collect-all dns
+          --collect-all playwright --collect-all webview --collect-all ddgs --collect-all dns --collect-data docx
           --collect-all pythonnet --collect-all clr_loader --collect-data tldextract
           --noconfirm app.py
       - name: Check the exe carries the TillScout icon

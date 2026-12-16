@@ -90,3 +90,16 @@ certificate records. The people who run the business are traced in their busines
 businesses and public dealings; every page Cogni cites is re-opened and the quote checked. It never logs in, reads private
 accounts, or collects home addresses, family details or ID numbers. Names can match unrelated people, so each hit says whether
 it also mentions the business.
+
+## Prospects (non-resident e-commerce entities)
+
+The Prospects screen fills the E-Commerce Unit's Taxpayer Prospect (pre-identification) Report for each entity: basic information,
+financial overview, website analysis, jurisdiction-based prohibition clauses (is it available in Ghana?), recommendations, and
+references. Type up to 10 entities (a name, a website, or both) or load a list; optionally load the entity's Ghana resellers list,
+and each reseller gets a business profile, owner and Registrar General check.
+
+It reads the pages it crawled for notices such as "Your country doesn't support this purchase", looks the entity's apps up in the
+Ghana App Store and Google Play, and Cogni researches revenue, history and Ghana partners (every quote is re-checked on the page).
+Reports save as Word files in the unit's template (`config/prospect_template.docx`), one per entity or as a weekly report, plus Excel.
+Recommendations are drafts for an officer to review. TillScout never buys or submits anything: a test purchase is the officer's.
+For an access test that counts, run it in Ghana with the VPN off.

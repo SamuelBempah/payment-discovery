@@ -229,7 +229,43 @@ def tiktok_table(batch):
     return headers, rows
 
 
+def prospect_tables(batch):
+    head = ["Entity", "Website", "Access to Ghana", "Why", "Pricing currency", "Payment methods", "Payment providers", "Apps found", "Offered in Ghana store",
+            "Global revenue", "Residency indicator", "Ghana resellers", "Notes"]
+    rows, resellers = [], []
+    for r in batch.get("rows", []):
+        ai, juris, apps = r.get("ai") or {}, r.get("jurisdiction") or {}, (r.get("apps") or {}).get("apps", [])
+        rev = ai.get("global_revenue") or {}
+        rows.append([r["entity"].get("name", ""), r["entity"].get("website", ""), juris.get("status", ""), juris.get("summary", ""),
+                     _join((r.get("business") or {}).get("currencies", [])), _join((r.get("payments") or {}).get("methods", [])),
+                     _join((r.get("payments") or {}).get("providers", [])), _join(a["name"] or a["id"] for a in apps),
+                     _join(a["name"] or a["id"] for a in apps if a["in_ghana"]),
+                     (f"{rev.get('amount', '')} {rev.get('currency', '')} {rev.get('year', '')}".strip() + ("" if rev.get("verified") else " (unconfirmed)")) if rev else "",
+                     ((r.get("business") or {}).get("residency") or {}).get("verdict", ""), len(r.get("resellers") or []), _join(r.get("errors", []))])
+        for s in r.get("resellers") or []:
+            resellers.append([r["entity"].get("name", ""), s.get("name", ""), s.get("website", ""), s.get("city", ""), s.get("phone", ""), s.get("residency", ""),
+                              _join(s.get("registration_numbers", [])), _join(s.get("people", [])), s.get("registry", ""), s.get("registrar", ""), s.get("registered", "")])
+    return head, rows, ["Entity", "Reseller", "Website", "City", "Phone", "Residency indicator", "Registration / TIN", "Owners and directors",
+                        "Registrar General match", "Domain registrar", "Domain registered"], resellers
+
+
 def export_batch(batch, path, fmt):
+    if batch.get("kind") == "prospect":
+        head, rows, rhead, rrows = prospect_tables(batch)
+        if fmt == "csv":
+            with open(path, "w", newline="", encoding="utf-8-sig") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(head)
+                for row in rows:
+                    writer.writerow([safe_text(c) for c in row])
+            return
+        workbook = Workbook()
+        workbook.remove(workbook.active)
+        _sheet(workbook, "Prospects", head, rows, [26, 34, 20, 50, 16, 34, 30, 34, 34, 24, 28, 10, 40])
+        if rrows:
+            _sheet(workbook, "Ghana resellers", rhead, rrows, [24, 28, 30, 16, 18, 26, 26, 34, 34, 22, 14])
+        workbook.save(path)
+        return
     headers, rows = (tiktok_table if batch.get("kind") == "tiktok" else bulk_table)(batch)
     if fmt == "csv":
         with open(path, "w", newline="", encoding="utf-8-sig") as handle:

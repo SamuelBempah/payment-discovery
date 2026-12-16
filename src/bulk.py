@@ -16,7 +16,8 @@ NAME_HEADER = re.compile(r"name|company|business|organi[sz]ation|entity|taxpayer
 
 
 def _site_text(cell):
-    value = str(cell or "").strip().strip("<>\"'").rstrip(",;")
+    value = str(cell or "").replace("\u00a0", " ").strip().strip("<>\"'").rstrip(",;.")
+    value = re.sub(r"(?i)^(https?://)?www\.\s+", r"\1www.", value)
     if not value or "@" in value or " " in value:
         return ""
     return value if LOOKS_LIKE_SITE.match(value) else ""
@@ -45,7 +46,7 @@ def _rows_from_file(path):
             yield parts or [line]
 
 
-def read_sites(path):
+def read_sites(path, limit=MAX_SITES):
     """Returns {"sites": [{"name","input","domain","rows"}], "rows_read", "skipped"}. Rows without a website are skipped."""
     rows = [r for r in _rows_from_file(path) if any(str(c).strip() for c in r)]
     url_col = name_col = None
@@ -75,7 +76,7 @@ def read_sites(path):
             continue
         seen[domain] = {"name": name[:120], "input": text[:200], "domain": domain, "rows": 1}
         sites.append(seen[domain])
-        if len(sites) >= MAX_SITES:
+        if len(sites) >= limit:
             break
     return {"sites": sites, "rows_read": len(rows), "skipped": skipped}
 

@@ -36,6 +36,7 @@
     </div>
     <nav class="nav">
       <button class="nav-btn is-active" data-view="scan"><span class="nav-ico">&#9678;</span>Crawler</button>
+      <button class="nav-btn" data-view="prospect"><span class="nav-ico">&#9670;</span>Prospects</button>
       <button class="nav-btn" data-view="bulk"><span class="nav-ico">&#9776;</span>Website list</button>
       <button class="nav-btn" data-view="tiktok"><span class="nav-ico">&#9835;</span>TikTok</button>
       <button class="nav-btn" data-view="history"><span class="nav-ico">&#9636;</span>History</button>
@@ -153,6 +154,48 @@
         <div class="row-actions"><button id="bulk-stop" class="btn btn-ghost" type="button">Stop and keep what is done</button></div>
       </div>
       <div id="bulk-result" class="stage wide" hidden></div>
+    </section>
+
+    <!-- ============ PROSPECTS ============ -->
+    <section id="view-prospect" class="view" hidden>
+      <div id="pr-idle" class="stage wide">
+        <p class="eyebrow mono">TAXPAYER PROSPECTS</p>
+        <h2>Pre-identify non-resident e-commerce entities</h2>
+        <p class="lede">Type up to 10 entities, or load a list. For each one TillScout fills the E-Commerce Unit's Taxpayer Prospect (pre-identification) Report: basic information, financial overview, website analysis, whether the offering is available in Ghana, recommendations and references. It checks the Ghana App Store and Google Play, and Cogni researches revenue, history and Ghana partners. Reports save as Word files in your template.</p>
+        <div class="card tool-card">
+          <label class="tool-label" for="pr-text">Entities (one per line: a name, a website, or "name, website")</label>
+          <textarea id="pr-text" class="input" rows="5" spellcheck="false" placeholder="Adobe, adobe.com&#10;Canva&#10;netflix.com"></textarea>
+          <div class="tool-row">
+            <button id="pr-pick" class="btn" type="button">Or load a list…</button>
+            <span class="muted" id="pr-file">Excel, CSV or text. Names and websites; your Informa partners list works.</span>
+          </div>
+          <div id="pr-listbox" class="tool-row" hidden>
+            <label class="tool-label" for="pr-start">Start at row</label><input id="pr-start" class="input input-sm" type="number" min="0" value="0">
+            <label class="tool-label" for="pr-count">How many</label><select id="pr-count" class="input input-sm"><option>5</option><option selected>10</option><option>25</option></select>
+            <button id="pr-unlist" class="btn btn-sm btn-ghost" type="button">Remove list</button>
+          </div>
+          <div class="tool-row">
+            <button id="pr-pick-res" class="btn" type="button">Ghana resellers list…</button>
+            <span class="muted" id="pr-res-file">Optional. For one entity at a time: the resellers or partners it has in Ghana (like the Adobe list). Each gets a business profile, owner and Registrar General check.</span>
+            <button id="pr-unres" class="btn btn-sm btn-ghost" type="button" hidden>Remove</button>
+          </div>
+          <label class="check"><input id="pr-payments" type="checkbox" checked><span>Check how each entity takes payment</span></label>
+          <label class="check"><input id="pr-cogni" type="checkbox" checked><span>Cogni research: revenue, history, Ghana partners <em class="muted">(needs Cogni connected in Settings)</em></span></label>
+          <div class="row-actions"><button id="pr-go" class="btn btn-signal" type="button">Start</button></div>
+          <p class="fine">For a Ghana access test that counts, run TillScout on a Ghana connection with the VPN off. TillScout reads pages and looks for notices; it never buys or submits anything. A figure or partner Cogni cannot back with a quote from the page is marked as unconfirmed.</p>
+        </div>
+        <h3 class="tool-h">Previous batches</h3>
+        <div id="pr-recent"></div>
+      </div>
+      <div id="pr-running" class="stage wide" hidden>
+        <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>PRE-IDENTIFYING</p>
+        <h2 id="pr-title">Working…</h2>
+        <div class="bar"><div class="bar-fill" id="pr-bar"></div></div>
+        <p class="muted mono" id="pr-note"></p>
+        <div id="pr-live" class="tool-live"></div>
+        <div class="row-actions"><button id="pr-stop" class="btn btn-ghost" type="button">Stop and keep what is done</button></div>
+      </div>
+      <div id="pr-result" class="stage wide" hidden></div>
     </section>
 
     <!-- ============ TIKTOK ============ -->
@@ -324,5 +367,6 @@
 <script src="mock.js"></script>
 <script src="app.js"></script>
 <script src="tools.js"></script>
+<script src="prospect.js"></script>
 </body>
 </html>

@@ -504,3 +504,11 @@ textarea.input { resize: vertical; font-family: inherit; line-height: 1.5; }
 .signal { font-size: 13px; margin: 3px 0; overflow-wrap: anywhere; }
 .sig-res { color: var(--good); } .sig-non { color: var(--warn); } .sig-tgt { color: var(--cyan); }
 .biz-card { display: grid; gap: 14px; margin-top: 16px; padding: 20px; }
+
+/* prospect reports */
+.pr-status { margin-left: 0; }
+.pr-ok { color: var(--ok, #2ea66b); border-color: var(--ok, #2ea66b); }
+.pr-bad { color: var(--bad, #d6504a); border-color: var(--bad, #d6504a); }
+.pr-warn { color: var(--warn, #c9951a); border-color: var(--warn, #c9951a); }
+.pr-card summary { cursor: pointer; padding: 4px 0; }
+.pr-section { margin-top: 14px; }

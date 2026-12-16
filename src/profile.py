@@ -472,7 +472,7 @@ def _trace_summary(network):
 
 def run(website, company_name, pages, max_pages=120, use_browser=True, progress=None, should_stop=None, see=None,
         cogni_review=None, lookup=None, crawl_fn=None, payments=None, read_images=None, registry_fn=None, image_fetch=None,
-        max_seconds=420, network_fn=None, person_fn=None):
+        max_seconds=420, network_fn=None, person_fn=None, pages_out=None):
     """The whole profile for one site. Every dependency is passed in so the app (and the tests) choose them."""
     from . import crawl as crawler, domaininfo, vision
     emit = progress or (lambda message: None)
@@ -489,6 +489,8 @@ def run(website, company_name, pages, max_pages=120, use_browser=True, progress=
     crawled, skipped = crawl_fn(website, max_pages=max_pages, use_browser=use_browser, progress=emit, should_stop=stopped, existing=pages,
                                 max_seconds=max_seconds)
     profile = build(crawled, info, company_name, payments)
+    if pages_out is not None:
+        pages_out.extend(crawled)
 
     image_pages = []
     if see and not stopped():

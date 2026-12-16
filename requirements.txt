@@ -9,3 +9,4 @@ pywebview
 openpyxl
 pytest
 dnspython
+python-docx

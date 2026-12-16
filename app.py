@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import bulk, domaininfo, engine, export, network, profile, registry, storage, tiktok, updater
+from src import bulk, domaininfo, engine, export, network, profile, prospect, registry, report_docx, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import cogni, windowstate
@@ -37,6 +37,8 @@ class Api:
         self._update_info = None
         self._installing = False
         self._pending_sites = []
+        self._pending_entities = []
+        self._pending_resellers = []
 
     # ---- helpers -------------------------------------------------------
     def _push(self, handler, payload):
@@ -261,6 +263,128 @@ class Api:
         except Exception as error:
             self._push("onBulkError", {"message": str(error)[:300]})
 
+    # ---- prospect reports (non-resident entities) ---------------------
+    def prospect_pick(self, which):
+        chosen = self._dialog("OPEN", file_types=("Lists (*.xlsx;*.xlsm;*.csv;*.txt)", "All files (*.*)"))
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        try:
+            found = bulk.read_sites(path, limit=20000)
+        except Exception as error:
+            return {"ok": False, "error": "That file could not be read: " + str(error)[:120]}
+        if not found["sites"]:
+            return {"ok": False, "error": "No website addresses were found in that file."}
+        if which == "resellers":
+            self._pending_resellers = found["sites"]
+        else:
+            self._pending_entities = found["sites"]
+        return {"ok": True, "file": os.path.basename(path), "count": len(found["sites"]),
+                "preview": [{"name": x["name"], "domain": x["domain"]} for x in found["sites"][:6]]}
+
+    def prospect_clear(self, which):
+        if which == "resellers":
+            self._pending_resellers = []
+        else:
+            self._pending_entities = []
+        return {"ok": True}
+
+    def prospect_start(self, options):
+        options = options or {}
+        if self._busy():
+            return {"ok": False, "error": "Something is already running."}
+        entities = prospect.parse_entities(options.get("text", ""))
+        if self._pending_entities:
+            start = max(0, int(options.get("start") or 0))
+            entities += [{"name": s["name"], "input": s["input"]} for s in self._pending_entities[start:start + max(1, min(int(options.get("count") or 10), 25))]]
+        if not entities:
+            return {"ok": False, "error": "Type at least one company name or website, or choose a list."}
+        entities = entities[:25]
+        self._stop.clear()
+        self._worker = threading.Thread(target=self._run_prospect, args=(entities, options), daemon=True)
+        self._worker.start()
+        return {"ok": True, "count": len(entities)}
+
+    def _run_prospect(self, entities, options):
+        settings = load_settings()
+        stop = self._stop.is_set
+        see = self._see(settings)
+        use_ai = bool(options.get("cogni", True)) and self._cogni_ready(settings)
+
+        def find_site(name):
+            from src.find_website import rank_candidates, search_websites
+            found = rank_candidates(name, search_websites(name, max_results=8))
+            if not found:
+                return ""
+            from urllib.parse import urlparse
+            parts = urlparse(found[0]["url"])
+            return f"{parts.scheme}://{parts.netloc}/" if parts.netloc else found[0]["url"]
+
+        def investigate(name, url):
+            return bulk.summarise_payments(engine.investigate(name, url, should_stop=stop, max_pages=min(settings["max_pages"], 10), use_browser=False, ai=None))
+
+        def profile_fn(url, name, payments, pages_out):
+            return profile.run(url, name, [], max_pages=settings["crawl_pages"], use_browser=settings["use_browser"], should_stop=stop, see=see,
+                               payments=payments, registry_fn=None, max_seconds=settings["crawl_minutes"] * 60, pages_out=pages_out,
+                               network_fn=(lambda prof, crawled, company, domain: network.trace(prof, crawled, company, domain, should_stop=stop)) if settings.get("deep_trace", True) else None)
+
+        def review(name, url, known):
+            return cogni.prospect_review(name, url, known, minutes=settings["ai_minutes"], should_stop=stop)
+
+        def reseller_fn(site):
+            url = site.get("input") or site["domain"]
+            if not url.startswith("http"):
+                url = "https://" + url
+            prof = profile.run(url, site.get("name", ""), [], max_pages=40, use_browser=settings["use_browser"], should_stop=stop, see=see,
+                               registry_fn=lambda n: registry.lookup(n, see=see), max_seconds=150)
+            prof = prof or {}
+            best = (prof.get("registry") or {}).get("best") or {}
+            info = prof.get("domain_info") or {}
+            return {"name": site.get("name", ""), "domain": site["domain"], "website": url, "residency": (prof.get("residency") or {}).get("verdict", ""),
+                    "registration_numbers": prof.get("registration_numbers", []), "people": [f"{p['name']} ({p['role']})" for p in prof.get("people", [])[:5]],
+                    "phone": ", ".join(prof.get("phones", [])[:2]), "city": (prof.get("locations") or [{}])[0].get("text", "")[:80],
+                    "registry": best.get("name", ""), "registrar": info.get("registrar", ""), "registered": info.get("registered", "")}
+
+        from src.find_website import run_search
+        deps = {"find_site": find_site, "investigate": investigate if options.get("payments", True) else None, "profile_fn": profile_fn,
+                "review": review if use_ai else None, "search": run_search, "probe": __import__("src.access", fromlist=["x"]).http_probe,
+                "reseller_fn": reseller_fn}
+        resellers = list(self._pending_resellers) if options.get("resellers") else None
+        try:
+            batch = prospect.run_batch(entities, deps, {"title": str(options.get("title") or "Prospect batch")[:80]},
+                                       progress=lambda event: self._push("onProspect", event), should_stop=stop, resellers=resellers)
+            batch["id"] = storage.save_batch(batch)
+            self._push("onProspectDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"]})
+        except Exception as error:
+            self._push("onProspectError", {"message": str(error)[:300]})
+
+    def export_prospect(self, batch_id, mode):
+        """mode: 'weekly', 'all' (one Word file per entity, into a folder) or a row number for a single report."""
+        batch = storage.get_batch(int(batch_id))
+        if not batch:
+            return {"ok": False, "error": "Not found."}
+        stem = _safe_name(batch.get("title", "prospects"))
+        if mode == "all":
+            chosen = self._dialog("FOLDER")
+            if not chosen:
+                return {"ok": False, "cancelled": True}
+            folder = chosen if isinstance(chosen, str) else chosen[0]
+            paths = report_docx.write_all(batch, folder)
+            return {"ok": True, "path": folder, "count": len(paths)}
+        if mode == "weekly":
+            name, make = f"weekly report - {stem}.docx", lambda p: report_docx.write_weekly(batch, p)
+        else:
+            row = batch["rows"][int(mode)]
+            name, make = f"{_safe_name(row['entity'].get('name') or 'entity')} - prospect report.docx", lambda p: report_docx.write_report(row, p)
+        chosen = self._dialog("SAVE", save_filename=name)
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        if not path.lower().endswith(".docx"):
+            path += ".docx"
+        make(path)
+        return {"ok": True, "path": path}
+
     def tiktok_start(self, options):
         options = options or {}
         if self._busy():
@@ -416,8 +540,9 @@ def selftest(report_path):
         assert "Paystack" in load_providers()
 
     def ui_files():
-        for name in ("index.html", "style.css", "app.js", "tools.js", "splash.js"):
+        for name in ("index.html", "style.css", "app.js", "tools.js", "prospect.js", "splash.js"):
             assert os.path.exists(resource_path(f"ui/{name}")), name
+        assert os.path.exists(report_docx.template_path()), "prospect template"
 
     def keywords():
         assert "Cards" in load_keywords()

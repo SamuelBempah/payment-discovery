@@ -387,3 +387,135 @@ def test_profile_run_with_trace_and_person(monkeypatch=None):
                       person_fn=lambda who, role, company, known: {"person": who, "used": True})
     assert out["network"]["person_reviews"][0]["person"] == out["people"][0]["name"] if out["people"] else True
     assert "net" in seen
+
+
+# ---- prospect reports: Ghana access, app stores, report assembly, Word files ----
+def _page(url, html, kind="other"):
+    return {"url": url, "html": html, "kind": kind, "source": "company website"}
+
+
+def test_access_names_ghana_as_restricted():
+    from src import access
+    pages = [_page("https://x.com/terms", "<p>Our services are not available in Ghana, Syria and Iran due to sanctions.</p>", "legal")]
+    out = access.check(pages, "https://x.com/")
+    assert out["status"] == "Restricted for Ghana" and out["quotes"][0]["kind"] == "Ghana named"
+
+
+def test_access_generic_notice_is_only_possible():
+    from src import access
+    pages = [_page("https://x.com/", "<p>Your country doesn't support this purchase. Adobe sites, products, and services are not available in all regions.</p>", "home")]
+    assert access.check(pages, "https://x.com/")["status"] == "Possibly restricted"
+
+
+def test_access_available_when_ghana_served_and_not_determined_otherwise():
+    from src import access
+    ok = access.check([_page("https://x.com/", "<p>We deliver to Ghana within 3 days. Pay with MTN MoMo. Price GHS 120</p>", "home")], "https://x.com/")
+    assert ok["status"] == "Available to Ghana" and ok["positive"]
+    nothing = access.check([_page("https://x.com/", "<p>Welcome to our store</p>", "home")], "https://x.com/")
+    assert nothing["status"] == "Not determined"
+
+
+def test_access_refused_probe_counts():
+    from src import access
+    out = access.check([], "https://x.com/", probe=lambda u: {"status": 451, "text": "Unavailable in your country"})
+    assert out["status"] == "Restricted for Ghana"
+
+
+def test_appstore_ghana_lookup_and_missing_app():
+    from src import appstore
+    html = '<a href="https://apps.apple.com/us/app/acme/id123456789">a</a><a href="https://play.google.com/store/apps/details?id=com.acme.app">p</a>'
+    assert appstore.links_from([_page("https://x.com/", html)]) == (["123456789"], ["com.acme.app"])
+
+    def get_json(url, params=None):
+        if "lookup" in url:
+            return {"results": []}  # not in the Ghana storefront
+        if "search" in url:
+            return {"results": [{"trackId": 9, "trackName": "Acme Pro", "sellerName": "Acme Inc", "formattedPrice": "Free", "currency": "USD"}]}
+        return {"feed": {"entry": [{"title": {"label": "Nice"}, "im:rating": {"label": "5"}, "content": {"label": "works well"}}]}}
+    out = appstore.find("Acme Inc", [_page("https://x.com/", html)], get_json=get_json, get_raw=lambda url: "")
+    by = {a["id"]: a for a in out["apps"]}
+    assert by["123456789"]["in_ghana"] is False and by["9"]["in_ghana"] is True
+    assert by["com.acme.app"]["in_ghana"] is False and out["reviews"]["Acme Pro"][0]["text"] == "works well"
+
+
+def test_parse_entities_variants():
+    from src import prospect
+    out = prospect.parse_entities("Adobe, adobe.com\nCanva\nnetflix.com.\n\nadobe.com")
+    assert out == [{"name": "Adobe", "input": "adobe.com"}, {"name": "Canva", "input": ""}, {"name": "", "input": "netflix.com"}]
+
+
+def _deps(**extra):
+    html = ('<html><head><title>Acme</title></head><body><nav><a href="/p">Photo Editor</a><a href="/v">Video Suite</a></nav>'
+            '<h1>Pricing</h1><p>Pro plan US$ 20 per month, billed annually</p><p>Instant download after you pay.</p>'
+            '<p>Your country does not support this purchase.</p></body></html>')
+    page = _page("https://acme.com/", html, "home")
+    return {"find_site": lambda n: "https://acme.com/", "investigate": lambda n, u: {"methods": ["Visa", "PayPal"], "providers": ["Stripe"]},
+            "profile_fn": lambda url, name, pay, pages_out: (pages_out.append(page), {"currencies": ["USD"], "title": "Acme", "residency": {"verdict": "Non-resident, no clear Ghana link"},
+                                                                                     "domain_info": {"registered": "2001-01-01", "registrar": "X"}, "kinds": {"home": 1}, "pages_read": 1, "people": [], "locations": []})[1],
+            "probe": lambda u: {}, "search": lambda q, n: [], "get_json": lambda url, params=None: {"results": []}, "get_raw": lambda url: "", **extra}
+
+
+def test_run_entity_fills_six_sections():
+    from src import prospect
+    review = lambda n, u, k: {"used": True, "data": {"entity_name": "Acme Inc", "country_of_origin": "United States", "founded": "1982",
+                                                      "global_revenue": {"amount": "$19.4 billion", "currency": "USD", "year": "2024", "verified": True, "page": "https://acme.com/ir"},
+                                                      "ghana_partners": [{"name": "Reseller", "verified": True}]}}
+    report = prospect.run_entity({"name": "Acme", "input": ""}, _deps(review=review))
+    titles = [s["title"] for s in report["sections"]]
+    assert titles == ["Basic Information", "Financial Overview", "Website Analysis", "Jurisdiction-based prohibition clauses", "Recommendations", "References, links and documents"]
+    assert report["entity"]["auto_picked"] and report["jurisdiction"]["status"] == "Possibly restricted"
+    fin = {i["label"]: i["text"] for i in report["sections"][1]["items"]}
+    assert "$19.4 billion" in fin["Global revenue"] and fin["Pricing currency"] == "USD" and "Visa" in fin["Payment method options"]
+    assert any("Pro" in t for t in report["financial"]["tiers"]) and "monthly" in report["financial"]["plans"]
+    assert report["recommendations"] and report["references"]
+
+
+def test_run_entity_without_website_says_so():
+    from src import prospect
+    report = prospect.run_entity({"name": "Nobody", "input": ""}, {"find_site": lambda n: ""})
+    assert report["errors"] and report["sections"]
+
+
+def test_resellers_section_and_word_files(tmp_path):
+    from docx import Document
+    from src import prospect, report_docx
+    resellers = [{"name": "Blucore", "domain": "blucoreits.com", "input": "www.blucoreits.com"}]
+    fake = lambda site: {"name": site["name"], "domain": site["domain"], "website": site["input"], "residency": "Resident in Ghana", "registration_numbers": ["CS123456789"],
+                         "people": ["Billy Wood (Director)"], "phone": "0541170065", "city": "Accra", "registry": "BLUCORE SOLUTIONS LIMITED"}
+    batch = prospect.run_batch([{"name": "Acme", "input": ""}], _deps(reseller_fn=fake), resellers=resellers)
+    report = batch["rows"][0]
+    assert report["sections"][5]["title"] == "Ghana resellers and partners" and "CS123456789" in report["sections"][5]["items"][0]["text"]
+    path = report_docx.write_report(report, str(tmp_path / "r.docx"))
+    doc = Document(path)
+    table_text = " ".join(c.text for r in doc.tables[0].rows for c in r.cells)
+    assert "Acme" in " ".join(p.text for p in doc.paragraphs) and "Pro" in table_text and "Possibly restricted" in table_text and "BLUCORE" in " ".join(p.text for p in doc.paragraphs)
+    weekly = report_docx.write_weekly(batch, str(tmp_path / "w.docx"))
+    assert "Possibly restricted" in " ".join(c.text for r in Document(weekly).tables[0].rows for c in r.cells)
+    assert len(report_docx.write_all(batch, str(tmp_path / "all"))) == 1
+
+
+def test_prospect_export_tables(tmp_path):
+    from src import export, prospect
+    batch = prospect.run_batch([{"name": "Acme", "input": ""}], _deps())
+    path = str(tmp_path / "p.xlsx")
+    export.export_batch(batch, path, "xlsx")
+    from openpyxl import load_workbook
+    sheet = load_workbook(path)["Prospects"]
+    assert sheet["A2"].value == "Acme" and sheet["C2"].value == "Possibly restricted"
+    export.export_batch(batch, str(tmp_path / "p.csv"), "csv")
+
+
+def test_prospect_review_checks_quotes():
+    from src import cogni
+    answer = ('{"entity_name":"Acme","global_revenue":{"amount":"$5 billion","currency":"USD","year":"2024","page":"https://acme.com/ir",'
+              '"quote":"Acme reported annual revenue of $5 billion for 2024"},"accepts_ghana_customers":{"answer":"no","page":"https://acme.com/t","quote":"made up words that are nowhere to be found"},'
+              '"ghana_partners":[{"name":"Local Ltd","website":"local.com.gh","page":"https://acme.com/p","quote":"x"}]}')
+    pages = {"https://acme.com/ir": "<p>Acme reported annual revenue of $5 billion for 2024</p>", "https://acme.com/t": "<p>nothing</p>", "https://acme.com/p": "<p>partners</p>"}
+    orig = cogni.run_deep_dive
+    cogni.run_deep_dive = lambda *a, **k: (answer, [])
+    try:
+        out = cogni.prospect_review("Acme", "https://acme.com", fetch=lambda u: {"ok": True, "html": pages[u]})
+    finally:
+        cogni.run_deep_dive = orig
+    d = out["data"]
+    assert out["used"] and d["global_revenue"]["verified"] and not d["accepts_ghana_customers"]["verified"] and not d["ghana_partners"][0]["verified"]
