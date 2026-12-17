@@ -142,6 +142,7 @@ class Relay:
 
     # ---- jobs -----------------------------------------------------------
     def _make(self, args, summary="TillScout: read a public page"):
+        args = dict(args, visible=True)  # a real browser window opens on that computer (the agent's default is a hidden one)
         created = self.home("job_create", {"deviceId": self.device_id, "type": "browser", "args": args, "summary": summary})
         if not created.get("id"):
             raise RuntimeError("The job was not created.")

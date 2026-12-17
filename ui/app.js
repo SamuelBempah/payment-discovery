@@ -550,7 +550,7 @@ async function loadSettings() {
   $("#set-deep-trace").checked = settings.deep_trace !== false;
   $("#set-workers").value = settings.crawl_workers || 8;
   $("#set-workers-val").textContent = settings.crawl_workers || 8;
-  $("#set-remote-mode").value = settings.remote_mode || "auto";
+  $("#set-remote-mode").value = (settings.remote_mode === "off" ? "off" : "always");
   refreshDevices(settings.remote_device);
   $("#set-crawl-pages").value = settings.crawl_pages || 120;
   $("#set-crawl-pages-val").textContent = settings.crawl_pages || 120;

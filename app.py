@@ -79,18 +79,30 @@ class Api:
         """Settings for a run, with the remote computer switched on or off to match."""
         settings = load_settings()
         relay = None
-        if settings["remote_mode"] != "off" and cogni.status()["connected"]:
-            try:
-                found = remote.devices()
-                chosen = next((d for d in found if d["id"] == settings["remote_device"]), None) or remote.pick(found)
-                if chosen and chosen["online"] and chosen["gui"]:
-                    relay = remote.Relay(chosen["id"], chosen["name"])
-                    cogni.set_device(chosen["name"])
-            except Exception:
-                relay = None
+        self._remote_problem = ""
+        if settings["remote_mode"] != "off":
+            if not cogni.status()["connected"]:
+                self._remote_problem = "Cogni is not connected, so the chosen computer cannot be used."
+            else:
+                try:
+                    found = remote.devices()
+                    chosen = next((d for d in found if d["id"] == settings["remote_device"]), None) or remote.pick(found)
+                    if not chosen:
+                        self._remote_problem = "No computer is chosen in Settings (or none is in your Cogni account)."
+                    elif not chosen["online"]:
+                        self._remote_problem = f"{chosen['name'] or 'The chosen computer'} is offline."
+                    elif not chosen["gui"]:
+                        self._remote_problem = f"{chosen['name'] or 'The chosen computer'} runs the Cogni agent without screen permission. Start it with --allow-gui so it can open a browser."
+                    else:
+                        relay = remote.Relay(chosen["id"], chosen["name"])
+                        cogni.set_device(chosen["name"])
+                except Exception as error:
+                    self._remote_problem = "Could not list your Cogni computers: " + str(error)[:100]
         if relay is None:
             cogni.set_device("")
-        fetcher.configure_remote(relay, settings["remote_mode"] if relay else "off", search=remote.make_search(relay) if relay else None)
+        # a computer you chose is used for everything: its browser opens every page, search, picture and TikTok look-up
+        mode = "always" if relay else "off"
+        fetcher.configure_remote(relay, mode, search=remote.make_search(relay) if relay else None)
         crawl.DEFAULT_WORKERS["n"] = settings["crawl_workers"]
         return settings
 
@@ -452,8 +464,12 @@ class Api:
                       profile_ai=profile_ai if use_ai else None, see=self._see(settings))
         maximum = int(options.get("max_profiles") or 40)
         relay = fetcher.REMOTE["relay"]
+        if relay:
+            self._push("onTiktok", {"message": f"Opening TikTok in the browser on {relay.name or 'the chosen computer'}.", "percent": 2})
+        elif self._remote_problem:
+            self._push("onTiktok", {"message": self._remote_problem + " Using this PC's browser instead.", "percent": 2})
         try:
-            if relay and fetcher.remote_first():  # the chosen computer's browser opens TikTok
+            if relay:  # the chosen computer's browser opens TikTok
                 batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, **common)
             else:
                 batch = tiktok.collect(queries, max_profiles=maximum, data_dir_path=data_dir(), show_window=bool(options.get("show_window")), **common)

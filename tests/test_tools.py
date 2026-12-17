@@ -653,7 +653,7 @@ def test_settings_remote_and_speed_are_cleaned(tmp_path, monkeypatch):
     monkeypatch.setenv("TILLSCOUT_HOME", str(tmp_path))
     from src import settings
     out = settings.save_settings({"crawl_workers": 99, "remote_mode": "nonsense", "remote_device": "abc", "remote_name": "SAM"})
-    assert out["crawl_workers"] == 16 and out["remote_mode"] == "auto" and out["remote_device"] == "abc"
+    assert out["crawl_workers"] == 16 and out["remote_mode"] == "always" and out["remote_device"] == "abc"
     assert settings.save_settings({"remote_mode": "always", "crawl_workers": 0})["crawl_workers"] == 1
 
 
@@ -703,3 +703,15 @@ def test_tiktok_remote_parsing():
     anchors = tiktok.anchors_from_reads([out])
     assert anchors == [{"href": "https://www.tiktok.com/@kofi.shop", "text": "Shop"}]
     assert tiktok._count("1.2K") == 1200 and tiktok._count("3M") == 3_000_000 and tiktok._count("x") == 0
+
+
+def test_relay_jobs_open_a_visible_browser_window():
+    from src import remote
+    sent = []
+
+    def home(action, body, timeout=20):
+        sent.append((action, body))
+        return {"id": "j1"}
+    relay = remote.Relay("d1", "cogni server", home=home)
+    relay._make({"action": "open", "url": "https://example.test"})
+    assert sent[0][1]["args"]["visible"] is True
