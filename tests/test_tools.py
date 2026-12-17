@@ -768,3 +768,31 @@ def test_swap_script_resets_pyinstaller_state_before_relaunch():
     script = updater.build_swap_script("C:\\t\\new.exe", "C:\\Apps\\TillScout.exe")
     assert "set PYINSTALLER_RESET_ENVIRONMENT=1" in script and "set _MEIPASS2=" in script
     assert script.index("PYINSTALLER_RESET_ENVIRONMENT") < script.index("start ")
+
+
+def test_login_gate_opens_login_and_waits_for_the_person():
+    import threading
+    pages = []
+
+    class Relay:
+        name = "srv"
+        def __init__(self):
+            self.reads = iter(['URL: https://www.tiktok.com/login\nTEXT:\nLog in', 'URL: https://www.tiktok.com/foryou\nELEMENTS\n[1] link "Upload"'])
+        def page(self, url=None):
+            pages.append(url)
+            if url == "https://www.tiktok.com/":
+                return 'ELEMENTS\n[1] button "Log in"'
+            if url:
+                return "ok"
+            return next(self.reads)
+    events = []
+    ok = tiktok.login_gate(Relay(), lambda m, p=None, row=None, login=None: events.append((m, login)), lambda: False, sleep=lambda s: None)
+    assert ok and "https://www.tiktok.com/login" in pages
+    assert (None, True) in events and (None, False) in events
+
+
+def test_login_gate_skips_when_already_signed_in():
+    class Relay:
+        def page(self, url=None):
+            return 'URL: https://www.tiktok.com/foryou\nELEMENTS\n[1] link "Upload"'
+    assert tiktok.login_gate(Relay(), lambda *a, **k: None, lambda: False) is True

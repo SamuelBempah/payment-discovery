@@ -444,7 +444,42 @@ def parse_profile_text(output, handle):
             "region": "", "business_account": False}
 
 
-def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=None, should_stop=None, lookup_site=None, profile_ai=None, see=None):
+def signed_in(text):
+    return bool(text) and not login_wall(text) and not LOGIN_BUTTON.search(str(text))
+
+
+def login_gate(relay, say, stopped, confirmed=None, minutes=10, sleep=time.sleep):
+    """Make sure TikTok is signed in on the chosen computer before searching. When it is not, open TikTok's login page there and wait
+    until the person signs in (seen on the page) or clicks 'I have logged in'. Returns True when it is safe to carry on."""
+    try:
+        if signed_in(relay.page("https://www.tiktok.com/")):
+            return True
+        say(f"Not signed in to TikTok on {getattr(relay, 'name', '') or 'the chosen computer'}. Opening the login page.", 3)
+        relay.page("https://www.tiktok.com/login")
+    except Exception as error:
+        say("Could not check the TikTok sign-in: " + str(error)[:100], 3)
+        return True
+    say("Log in to TikTok in the browser window on " + (getattr(relay, "name", "") or "that computer") + ". TillScout is waiting; click 'I have logged in' when you are done.", 4)
+    say(None, 4, login=True)
+    deadline = time.time() + minutes * 60
+    try:
+        while time.time() < deadline and not stopped():
+            if confirmed is not None and confirmed.is_set():
+                return True
+            sleep(4)
+            try:
+                text = relay.page()
+            except Exception:
+                continue
+            url = (re.search(r"^URL:\s*(\S+)", text, re.MULTILINE) or [None, ""])[1]
+            if "/login" not in url and signed_in(text):
+                return True
+        return False
+    finally:
+        say(None, 5, login=False)
+
+
+def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=None, should_stop=None, lookup_site=None, profile_ai=None, see=None, confirmed=None):
     """The same pass as collect(), with every page opened by a registered computer's browser (a hidden one, no TikTok login).
     Reads text rather than the page's data, so followers and bios are best effort. If TikTok shows a check, it says so."""
     from datetime import datetime, timezone
@@ -455,9 +490,15 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
     outcome = {"kind": "tiktok", "title": "TikTok businesses", "created": datetime.now(timezone.utc).isoformat(), "queries": queries, "rows": rows,
                "notes": notes, "count": 0, "stopped": False, "via": getattr(relay, "name", "") or "remote computer"}
 
-    def say(message, percent=None, row=None):
-        emit({"message": message, "percent": percent, "row": row})
+    def say(message, percent=None, row=None, login=None):
+        event = {"message": message, "percent": percent, "row": row}
+        if login is not None:
+            event["login"] = login
+        emit(event)
 
+    if not login_gate(relay, say, stopped, confirmed):
+        notes.append("TikTok was not signed in on " + outcome["via"] + " in time, so no search was made. Run it again and log in when the window opens.")
+        queries = []
     for number, query in enumerate(queries, start=1):
         if stopped():
             break

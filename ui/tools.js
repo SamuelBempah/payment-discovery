@@ -310,10 +310,12 @@ window.Tools = (() => {
   };
   window.TS.onBulkError = (info) => { toast("Something went wrong: " + info.message); show$(BULK, "#bulk-idle"); };
   window.TS.onTiktok = (event) => {
-    progressTo("#tt", event);
+    if (event.login !== undefined) $("#tt-login").hidden = !event.login;
+    if (event.message) progressTo("#tt", event);
     if (event.row) addLive("#tt-live", event.row.confidence + " · " + (event.row.name || ""), "@" + event.row.handle);
   };
   window.TS.onTiktokDone = async (info) => {
+    $("#tt-login").hidden = true;
     const batch = await api().get_batch(info.id);
     renderTiktokResult(batch);
     toast(info.stopped ? "Stopped. What was found is saved." : "Done. " + info.count + " accounts kept.");
@@ -351,6 +353,7 @@ window.Tools = (() => {
       $("#tt-note").textContent = "Opening TikTok…";
       show$(TT, "#tt-running");
     });
+    $("#tt-login").addEventListener("click", (e) => { e.currentTarget.hidden = true; api().tiktok_continue(); });
     $("#tt-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
   }
 

@@ -31,6 +31,7 @@ class Api:
     """Everything the page can call. Names starting with _ stay private."""
 
     def __init__(self):
+        self._tt_confirm = threading.Event()
         self._window = None
         self._stop = threading.Event()
         self._worker = None
@@ -438,11 +439,17 @@ class Api:
         make(path)
         return {"ok": True, "path": path}
 
+    def tiktok_continue(self):
+        """The person says they have logged in to TikTok on the chosen computer."""
+        self._tt_confirm.set()
+        return {"ok": True}
+
     def tiktok_start(self, options):
         options = options or {}
         if self._busy():
             return {"ok": False, "error": "Something is already running."}
         self._stop.clear()
+        self._tt_confirm.clear()
         self._worker = threading.Thread(target=self._run_tiktok, args=(options,), daemon=True)
         self._worker.start()
         return {"ok": True}
@@ -470,7 +477,7 @@ class Api:
             self._push("onTiktok", {"message": self._remote_problem + " Using this PC's browser instead.", "percent": 2})
         try:
             if relay:  # the chosen computer's browser opens TikTok
-                batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, **common)
+                batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, confirmed=self._tt_confirm, **common)
             else:
                 batch = tiktok.collect(queries, max_profiles=maximum, data_dir_path=data_dir(), show_window=bool(options.get("show_window")), **common)
                 if relay and not batch["rows"] and any("could not be reached" in n for n in batch["notes"]):

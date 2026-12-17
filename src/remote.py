@@ -243,6 +243,11 @@ class Relay:
             raise RuntimeError("The computer sent no picture.")
         return base64.b64decode(image)
 
+    def page(self, url=None):
+        """The raw browser read of `url` (opened first), or of whatever is showing when url is None."""
+        with Relay._Shared(self):
+            return self._job({"action": "open", "url": url} if url else {"action": "read"}).get("result", "")
+
     def read(self):
         """The page now showing in the computer's browser, without opening anything."""
         return self._job({"action": "read"}, "TillScout: look at the open page").get("result", "")
