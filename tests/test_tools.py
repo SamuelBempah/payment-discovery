@@ -715,3 +715,23 @@ def test_relay_jobs_open_a_visible_browser_window():
     relay = remote.Relay("d1", "cogni server", home=home)
     relay._make({"action": "open", "url": "https://example.test"})
     assert sent[0][1]["args"]["visible"] is True
+
+
+def test_browse_waits_for_a_person_to_log_in():
+    from src import remote
+    reads = iter(["PAGE: Log in\nTEXT:\nLog in to TikTok", 'TEXT:\nx\n\nELEMENTS\n[1] link "Shop" -> /@kofi.shop'])
+    log = []
+
+    def home(action, body, timeout=20):
+        if action == "job_create":
+            log.append(body["args"]["action"])
+            return {"id": "j%d" % len(log)}
+        act = log[int(body["id"][1:]) - 1]
+        text = "PAGE: Log in\nTEXT:\nLog in to TikTok" if act == "open" else next(reads)
+        return {"status": "done", "result": text}
+    relay = remote.Relay("d", "srv", home=home, sleep=lambda s: None)
+    told = []
+    out = relay.browse("https://www.tiktok.com/search/video?q=a", wait={
+        "needed": lambda outs: "log in" in outs[0].lower(), "ready": lambda outs: bool(tiktok.anchors_from_reads(outs)),
+        "minutes": 5, "notify": lambda: told.append(1)})
+    assert told and "/@kofi.shop" in out[0] and log.count("read") == 2

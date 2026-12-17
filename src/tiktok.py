@@ -452,7 +452,11 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
             break
         say(f"Searching TikTok through {outcome['via']}: {query}", int(25 * (number - 1) / max(len(queries), 1)))
         try:
-            outputs = relay.browse("https://www.tiktok.com/search/video?q=" + quote(query), scrolls=scrolls)
+            outputs = relay.browse("https://www.tiktok.com/search/video?q=" + quote(query), scrolls=scrolls, wait={
+                "needed": lambda outs: any(_needs_person(o) or "log in" in str(o).lower() for o in outs),
+                "ready": lambda outs: bool(anchors_from_reads(outs)),
+                "minutes": 5, "stopped": stopped,
+                "notify": lambda: say(f"TikTok wants you to log in or pass a check. Do it in the browser window on {outcome['via']}; TillScout waits up to 5 minutes and carries on by itself. The sign-in is kept for next time.", 5)})
         except Exception as error:
             notes.append(f"{outcome['via']} could not open the TikTok search for '{query}': {str(error)[:100]}")
             continue

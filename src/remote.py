@@ -122,6 +122,7 @@ class Relay:
         self._create = threading.Lock()
         self.fetched = 0
         self.last_error = ""
+        self.poll_wait = 4
 
     def online(self):
         try:
@@ -242,10 +243,30 @@ class Relay:
             raise RuntimeError("The computer sent no picture.")
         return base64.b64decode(image)
 
-    def browse(self, url, scrolls=0):
-        """Open a page, scroll `scrolls` times, and return every `read` result (feeds and results lists load as you scroll)."""
+    def read(self):
+        """The page now showing in the computer's browser, without opening anything."""
+        return self._job({"action": "read"}, "TillScout: look at the open page").get("result", "")
+
+    def browse(self, url, scrolls=0, wait=None):
+        """Open a page, scroll `scrolls` times, and return every `read` result (feeds and results lists load as you scroll).
+
+        wait={"needed": f(outputs)->bool, "ready": f(outputs)->bool, "minutes": 5, "notify": f(), "stopped": f()->bool}: when the page
+        needs a person (a login or check), keep the page open and look at it every few seconds until `ready` is true, so they can sign in."""
         with self.session():
             outputs = [self._job({"action": "open", "url": url}).get("result", "")]
+            if wait and wait["needed"](outputs) and not wait["ready"](outputs):
+                if wait.get("notify"):
+                    wait["notify"]()
+                deadline = self.now() + wait.get("minutes", 5) * 60
+                while self.now() < deadline and not (wait.get("stopped") and wait["stopped"]()):
+                    self.sleep(self.poll_wait)
+                    try:
+                        latest = self.read()
+                    except Exception:
+                        continue
+                    if wait["ready"]([latest]):
+                        outputs = [latest]
+                        break
             for _ in range(scrolls):
                 outputs.append(self._job({"action": "scroll", "direction": "down"}).get("result", ""))
             return outputs
