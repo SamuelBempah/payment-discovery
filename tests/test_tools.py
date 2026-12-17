@@ -740,3 +740,24 @@ def test_browse_waits_for_a_person_to_log_in():
 def test_login_wall_is_recognised():
     assert tiktok.login_wall("Log in to search for popular content\nUse QR code\nContinue with Google")
     assert not tiktok.login_wall("kumasi shop  Videos  Top")
+
+
+def test_browse_notices_a_login_pop_up_that_appears_late():
+    from src import remote
+    log = []
+    later = iter(['TEXT:\nLog in to search for popular content\nELEMENTS\n[1] button "Log in"',
+                  'TEXT:\nx\nELEMENTS\n[1] link "Shop" -> /@kofi.shop'])
+
+    def home(action, body, timeout=20):
+        if action == "job_create":
+            log.append(body["args"]["action"])
+            return {"id": "j%d" % len(log)}
+        act = log[int(body["id"][1:]) - 1]
+        return {"status": "done", "result": "TEXT:\nLoading\nELEMENTS\n(none)" if act == "open" else next(later)}
+    relay = remote.Relay("d", "srv", home=home, sleep=lambda s: None)
+    told = []
+    out = relay.browse("https://www.tiktok.com/search/video?q=a", wait={
+        "needed": lambda outs: any(tiktok.login_wall(o) or tiktok.LOGIN_BUTTON.search(o) for o in outs),
+        "ready": lambda outs: bool(tiktok.anchors_from_reads(outs)) and not any(tiktok.login_wall(o) for o in outs),
+        "settle": 4, "minutes": 5, "notify": lambda: told.append(1)})
+    assert told and "/@kofi.shop" in out[0]

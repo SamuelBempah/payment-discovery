@@ -254,6 +254,14 @@ class Relay:
         needs a person (a login or check), keep the page open and look at it every few seconds until `ready` is true, so they can sign in."""
         with self.session():
             outputs = [self._job({"action": "open", "url": url}).get("result", "")]
+            for _ in range(wait.get("settle", 0) if wait else 0):  # the login pop-up often appears a few seconds after the page loads
+                if wait["ready"](outputs) or wait["needed"](outputs):
+                    break
+                self.sleep(self.poll_wait)
+                try:
+                    outputs = [self.read()]
+                except Exception:
+                    break
             if wait and wait["needed"](outputs) and not wait["ready"](outputs):
                 if wait.get("notify"):
                     wait["notify"]()

@@ -159,6 +159,9 @@ def login_wall(text):
     return bool(LOGIN_WALL.search(str(text or "")))
 
 
+LOGIN_BUTTON = re.compile(r'(?:button|link)\s+"log in"', re.IGNORECASE)
+
+
 def _needs_person(text):
     low = (text or "").lower()
     return any(w in low for w in CHECK_WORDS)
@@ -461,7 +464,7 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
         say(f"Searching TikTok through {outcome['via']}: {query}", int(25 * (number - 1) / max(len(queries), 1)))
         try:
             outputs = relay.browse("https://www.tiktok.com/search/video?q=" + quote(query), scrolls=scrolls, wait={
-                "needed": lambda outs: any(login_wall(o) or _needs_person(o) for o in outs),
+                "needed": lambda outs: any(login_wall(o) or _needs_person(o) or LOGIN_BUTTON.search(str(o)) for o in outs), "settle": 4,
                 "ready": lambda outs: bool(anchors_from_reads(outs)) and not any(login_wall(o) for o in outs),
                 "minutes": 5, "stopped": stopped,
                 "notify": lambda: say(f"TikTok wants you to log in or pass a check. Do it in the browser window on {outcome['via']}; TillScout waits up to 5 minutes and carries on by itself. The sign-in is kept for next time.", 5)})
