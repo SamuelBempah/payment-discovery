@@ -90,7 +90,7 @@ class Api:
                 relay = None
         if relay is None:
             cogni.set_device("")
-        fetcher.configure_remote(relay, settings["remote_mode"] if relay else "off")
+        fetcher.configure_remote(relay, settings["remote_mode"] if relay else "off", search=remote.make_search(relay) if relay else None)
         crawl.DEFAULT_WORKERS["n"] = settings["crawl_workers"]
         return settings
 
@@ -142,7 +142,6 @@ class Api:
                 ai=(lambda *a, **k: cogni.deep_review(*a, minutes=settings["ai_minutes"], **k))
                 if settings.get("ai_review") and cogni.status()["connected"] else None,
                 see=self._see(settings),
-                profiler=self._profiler(settings),
             )
             result["id"] = storage.save_run(result)
             self._push("onDone", result)
@@ -297,7 +296,7 @@ class Api:
         try:
             batch = bulk.run_bulk(
                 sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True, "use_browser": settings["use_browser"], "see": self._see(settings), "business": bool(options.get("business")),
-                        "profiler": self._profiler(settings), "title": str(options.get("title") or "Website list")[:80]},
+                        "profiler": None, "title": str(options.get("title") or "Website list")[:80]},
                 progress=lambda event: self._push("onBulk", event), should_stop=self._stop.is_set,
                 investigate=investigate, profile=profile if use_ai else None)
             batch["id"] = storage.save_batch(batch)
@@ -448,12 +447,19 @@ class Api:
             known = f"TikTok bio: {row['bio']}; link in bio: {row['link'] or 'none'}; phones: {', '.join(row['phones']) or 'none'}"
             return cogni.profile_review(f"TikTok account @{row['handle']} ({row['name']}) {row['url']}", known,
                                         minutes=settings["ai_minutes"], should_stop=self._stop.is_set)
+        common = dict(progress=lambda event: self._push("onTiktok", event), should_stop=self._stop.is_set,
+                      lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"], see=self._see(settings)),
+                      profile_ai=profile_ai if use_ai else None, see=self._see(settings))
+        maximum = int(options.get("max_profiles") or 40)
+        relay = fetcher.REMOTE["relay"]
         try:
-            batch = tiktok.collect(
-                queries, max_profiles=int(options.get("max_profiles") or 40),
-                progress=lambda event: self._push("onTiktok", event), should_stop=self._stop.is_set,
-                data_dir_path=data_dir(), lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"], see=self._see(settings)),
-                profile_ai=profile_ai if use_ai else None, show_window=bool(options.get("show_window")), see=self._see(settings))
+            if relay and fetcher.remote_first():  # the chosen computer's browser opens TikTok
+                batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, **common)
+            else:
+                batch = tiktok.collect(queries, max_profiles=maximum, data_dir_path=data_dir(), show_window=bool(options.get("show_window")), **common)
+                if relay and not batch["rows"] and any("could not be reached" in n for n in batch["notes"]):
+                    self._push("onTiktok", {"message": f"This network blocks TikTok. Trying again through {relay.name or 'the remote computer'}.", "percent": 5})
+                    batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, **common)
             batch["id"] = storage.save_batch(batch)
             self._push("onTiktokDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"], "notes": batch["notes"]})
         except Exception as error:

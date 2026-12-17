@@ -655,3 +655,51 @@ def test_settings_remote_and_speed_are_cleaned(tmp_path, monkeypatch):
     out = settings.save_settings({"crawl_workers": 99, "remote_mode": "nonsense", "remote_device": "abc", "remote_name": "SAM"})
     assert out["crawl_workers"] == 16 and out["remote_mode"] == "auto" and out["remote_device"] == "abc"
     assert settings.save_settings({"remote_mode": "always", "crawl_workers": 0})["crawl_workers"] == 1
+
+
+# ---------------------------------------------------------------- channel inference and remote routing
+def test_infer_channel_online_physical_both_and_none():
+    from src.score import infer_channel
+    online = [{"url": "u1", "html": "<p>ACHD delivers online training. Enrol online today.</p>"}]
+    channel, basis = infer_channel(online)
+    assert channel == "Online" and basis and basis[0]["page"] == "u1"
+    physical = [{"url": "u2", "html": "<p>Visit us at our office on Ring Road. Pay in cash.</p>"}]
+    assert infer_channel(physical)[0] == "Physical"
+    both = [{"url": "u3", "html": "<p>Add to cart now, or visit us at our showroom.</p>"}]
+    assert infer_channel(both)[0] == "Both"
+    assert infer_channel([{"url": "u4", "html": "<p>Hello</p>"}]) == ("Undetermined", [])
+
+
+def test_api_get_falls_back_to_the_chosen_computer(monkeypatch):
+    from src import fetcher
+
+    class Relay:
+        name = "cogni server"
+        def text(self, url):
+            return '{"ok": 1}'
+
+    class Broken:
+        def get(self, *a, **k):
+            raise OSError("blocked")
+    monkeypatch.setattr(fetcher, "_client", Broken())
+    fetcher.configure_remote(Relay(), "auto")
+    try:
+        reply = fetcher.api_get("https://example.test/x", {"a": 1})
+        assert reply.json() == {"ok": 1}
+    finally:
+        fetcher.configure_remote(None, "off")
+
+
+def test_remote_parsers():
+    from src import remote
+    hits = remote._parse_cloud_search("[1] Title one\nhttps://a.test/x\nsnippet here\n\n[2] Two\nhttps://b.test")
+    assert [h["href"] for h in hits] == ["https://a.test/x", "https://b.test"]
+    duck = remote._parse_duck_text("Result title\nexample.com/page\nA snippet")
+    assert duck and duck[0]["href"] == "https://example.com/page"
+
+
+def test_tiktok_remote_parsing():
+    out = 'ELEMENTS:\n[1] link "Shop" -> /@kofi.shop\n[2] link "Other" -> https://x.test/y'
+    anchors = tiktok.anchors_from_reads([out])
+    assert anchors == [{"href": "https://www.tiktok.com/@kofi.shop", "text": "Shop"}]
+    assert tiktok._count("1.2K") == 1200 and tiktok._count("3M") == 3_000_000 and tiktok._count("x") == 0

@@ -76,13 +76,50 @@ def page_from_read(output, requested_url):
     return final, "".join(parts), bool(note and BLOCK_NOTE.search(note))
 
 
+class RemoteResponse:
+    """Looks enough like an httpx response for the code that reads public JSON and text."""
+
+    def __init__(self, text, status_code=200):
+        self.text, self.status_code = text, status_code
+
+    def json(self):
+        import json
+        start = min([p for p in (self.text.find("{"), self.text.find("[")) if p >= 0] or [0])
+        data, _ = json.JSONDecoder().raw_decode(self.text[start:])
+        return data
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"status {self.status_code}")
+
+
+def body_text(output):
+    """Just the visible text of a browser `read` result."""
+    match = re.search(r"\nTEXT:\n(.*?)\n\nELEMENTS", str(output or ""), re.DOTALL)
+    return match.group(1) if match else str(output or "")
+
+
+def element_number(output, kinds=("input[text]", "input[search]", "input[email]", "input[url]", "textarea", "input[")):
+    """The number of the first text box in a browser `read` result, or None."""
+    for line in str(output or "").splitlines():
+        match = re.match(r"^\[(\d+)\]\s+(input\[(?:text|search|email|url|tel)\]|input\[\]|textarea)", line.strip())
+        if match:
+            return int(match.group(1))
+    return None
+
+
 class Relay:
-    """Fetches pages through one registered computer. Thread-safe; the computer works through jobs one at a time."""
+    """Does browser work through one registered computer. Thread-safe. The computer works through jobs one at a time, so a
+    page-by-page fetch can be queued by many threads, while a multi-step visit (type into a form, scroll a feed) takes the
+    computer to itself with session()."""
 
     def __init__(self, device_id, name="", home=None, sleep=time.sleep, now=time.time, timeout=70, poll=0.7, slots=6):
         self.device_id, self.name = device_id, name
         self.home, self.sleep, self.now, self.timeout, self.poll = home or _home, sleep, now, timeout, poll
         self._slots = threading.Semaphore(slots)
+        self._cond = threading.Condition()
+        self._active, self._exclusive = 0, False
+        self._create = threading.Lock()
         self.fetched = 0
         self.last_error = ""
 
@@ -103,33 +140,195 @@ class Relay:
             self.last_error = ""
         return not self.last_error
 
+    # ---- jobs -----------------------------------------------------------
+    def _make(self, args, summary="TillScout: read a public page"):
+        created = self.home("job_create", {"deviceId": self.device_id, "type": "browser", "args": args, "summary": summary})
+        if not created.get("id"):
+            raise RuntimeError("The job was not created.")
+        return created["id"]
+
+    def _wait(self, job_id):
+        deadline = self.now() + self.timeout
+        while True:
+            job = self.home("job_get", {"id": job_id})
+            status = job.get("status")
+            if status in DONE:
+                return job
+            if status in FAILED:
+                message = str(job.get("result", ""))[:160] or "The computer could not complete the step."
+                if "permission" in message.lower() or "screen" in message.lower():
+                    self.last_error = message
+                raise RuntimeError(message)
+            if self.now() > deadline:
+                try:
+                    self.home("job_cancel", {"id": job_id})
+                except Exception:
+                    pass
+                raise RuntimeError("timed out")
+            self.sleep(self.poll)
+
+    def _job(self, args, summary="TillScout: read a public page"):
+        with self._create:
+            job_id = self._make(args, summary)
+        return self._wait(job_id)
+
+    class _Shared:
+        def __init__(self, relay):
+            self.relay = relay
+
+        def __enter__(self):
+            r = self.relay
+            r._slots.acquire()
+            with r._cond:
+                while r._exclusive:
+                    r._cond.wait()
+                r._active += 1
+
+        def __exit__(self, *exc):
+            r = self.relay
+            with r._cond:
+                r._active -= 1
+                r._cond.notify_all()
+            r._slots.release()
+
+    def session(self):
+        """Hold the computer for several steps in a row (nothing else is queued meanwhile)."""
+        relay = self
+
+        class Session:
+            def __enter__(self_inner):
+                with relay._cond:
+                    while relay._exclusive or relay._active:
+                        relay._cond.wait()
+                    relay._exclusive = True
+                return relay
+
+            def __exit__(self_inner, *exc):
+                with relay._cond:
+                    relay._exclusive = False
+                    relay._cond.notify_all()
+        return Session()
+
+    # ---- what callers use ------------------------------------------------
     def fetch(self, url):
-        with self._slots:
+        with Relay._Shared(self):
             try:
-                created = self.home("job_create", {"deviceId": self.device_id, "type": "browser", "args": {"action": "open", "url": url},
-                                                   "summary": "TillScout: read a public page"})
-                job_id = created.get("id")
-                if not job_id:
-                    raise RuntimeError("The job was not created.")
-                deadline = self.now() + self.timeout
-                while True:
-                    job = self.home("job_get", {"id": job_id})
-                    status = job.get("status")
-                    if status in DONE:
-                        final, html, challenge = page_from_read(job.get("result", ""), url)
-                        self.fetched += 1
-                        return {"ok": True, "url": final, "html": html, "error": "", "via": self.name or "remote computer", "challenge": challenge}
-                    if status in FAILED:
-                        message = str(job.get("result", ""))[:160] or "The computer could not open the page."
-                        if "permission" in message.lower() or "screen" in message.lower():
-                            self.last_error = message
-                        return {"ok": False, "url": url, "html": "", "error": f"Remote computer: {message}", "via": self.name}
-                    if self.now() > deadline:
-                        try:
-                            self.home("job_cancel", {"id": job_id})
-                        except Exception:
-                            pass
-                        return {"ok": False, "url": url, "html": "", "error": "Remote computer: timed out", "via": self.name}
-                    self.sleep(self.poll)
+                job = self._job({"action": "open", "url": url})
             except Exception as error:
-                return {"ok": False, "url": url, "html": "", "error": f"Remote computer: {str(error)[:120]}", "via": self.name}
+                return {"ok": False, "url": url, "html": "", "error": f"Remote computer: {str(error)[:140]}", "via": self.name}
+            final, html, challenge = page_from_read(job.get("result", ""), url)
+            self.fetched += 1
+            return {"ok": True, "url": final, "html": html, "error": "", "via": self.name or "remote computer", "challenge": challenge}
+
+    def text(self, url):
+        """The visible text of a page (a JSON address shows its JSON). Raises RuntimeError when it cannot be opened."""
+        with Relay._Shared(self):
+            job = self._job({"action": "open", "url": url})
+            self.fetched += 1
+            return body_text(job.get("result", ""))
+
+    def screenshot(self, url):
+        """JPEG bytes of a page's first screen. The open and the screenshot are queued side by side so nothing falls between them."""
+        import base64
+        with Relay._Shared(self):
+            with self._create:
+                first = self._make({"action": "open", "url": url})
+                second = self._make({"action": "screenshot", "novision": True, "look": "page"}, "TillScout: picture of a public page")
+            self._wait(first)
+            job = self._wait(second)
+        image = job.get("image") or ""
+        if not image:
+            raise RuntimeError("The computer sent no picture.")
+        return base64.b64decode(image)
+
+    def browse(self, url, scrolls=0):
+        """Open a page, scroll `scrolls` times, and return every `read` result (feeds and results lists load as you scroll)."""
+        with self.session():
+            outputs = [self._job({"action": "open", "url": url}).get("result", "")]
+            for _ in range(scrolls):
+                outputs.append(self._job({"action": "scroll", "direction": "down"}).get("result", ""))
+            return outputs
+
+    def form_search(self, url, query):
+        """Open a page, type `query` into its first text box, press Enter. Returns {text, shot, url, needs_person}."""
+        import base64
+        with self.session():
+            opened = self._job({"action": "open", "url": url}).get("result", "")
+            number = element_number(opened)
+            if number is None:
+                return {"text": body_text(opened), "shot": None, "url": url, "error": "No search box was found on this page.", "needs_person": False}
+            typed = self._job({"action": "type", "element": number, "text": query, "submit": True}).get("result", "")
+            shot = None
+            try:
+                image = self._job({"action": "screenshot", "novision": True, "look": "results"}).get("image") or ""
+                shot = base64.b64decode(image) if image else None
+            except Exception:
+                shot = None
+            final = (re.search(r"^URL:\s*(\S+)", typed, re.MULTILINE) or [None, url])[1]
+            note = bool(re.search(r"bot check|captcha|access denied", typed, re.IGNORECASE))
+            return {"text": body_text(typed)[:6000], "shot": shot, "url": final, "error": "", "needs_person": note}
+
+
+# ---------------------------------------------------------------- search and other public look-ups through the computer
+def _parse_cloud_search(text):
+    hits = []
+    for block in re.split(r"\n\s*\n", str(text or "")):
+        lines = [l.strip() for l in block.splitlines() if l.strip()]
+        if len(lines) >= 2 and re.match(r"^\[\d+\]", lines[0]) and lines[1].startswith("http"):
+            hits.append({"title": re.sub(r"^\[\d+\]\s*", "", lines[0]), "href": lines[1], "body": " ".join(lines[2:])[:300]})
+    return hits
+
+
+def _parse_duck_text(text):
+    """Results from the text of a DuckDuckGo results page: a title, then its address, then a snippet."""
+    lines = [l.strip() for l in str(text or "").splitlines() if l.strip()]
+    hits = []
+    for index, line in enumerate(lines):
+        if re.match(r"^[\w.-]+\.[a-z]{2,}(?:/\S*)?$", line, re.IGNORECASE) and index >= 1 and " " not in line:
+            hits.append({"title": lines[index - 1][:140], "href": "https://" + line.rstrip("\u2026.").rstrip("/"), "body": (lines[index + 1] if index + 1 < len(lines) else "")[:300]})
+    return hits
+
+
+def make_search(relay, home=None):
+    """search(query, n) for when direct search engines are blocked: the computer's browser first, then Cogni's own cloud search."""
+    from urllib.parse import quote
+    home = home or _home
+
+    def search(query, n):
+        try:
+            hits = _parse_duck_text(relay.text("https://html.duckduckgo.com/html/?q=" + quote(query)))
+            if hits:
+                return hits[:n]
+        except Exception:
+            pass
+        try:
+            return _parse_cloud_search(home("web", {"kind": "search", "query": query}).get("text", ""))[:n]
+        except Exception:
+            return []
+    return search
+
+
+def doh_records(relay, domain):
+    """DNS answers over HTTPS through the computer (DNS itself is often blocked on the same networks)."""
+    import json
+    out = {"a": [], "aaaa": [], "mx": [], "ns": [], "spf": "", "has_dmarc": False}
+    for kind, key in (("A", "a"), ("AAAA", "aaaa"), ("NS", "ns"), ("MX", "mx"), ("TXT", "spf")):
+        try:
+            data = RemoteResponse(relay.text(f"https://dns.google/resolve?name={domain}&type={kind}")).json()
+        except Exception:
+            continue
+        for answer in data.get("Answer", []) or []:
+            value = str(answer.get("data", "")).strip().rstrip(".")
+            if key == "mx":
+                value = value.split(" ")[-1].rstrip(".")
+            if key == "spf":
+                if value.strip('"').lower().startswith("v=spf1"):
+                    out["spf"] = value.strip('"')[:200]
+                continue
+            if value and value.lower() not in out[key]:
+                out[key].append(value.lower())
+    try:
+        out["has_dmarc"] = bool(RemoteResponse(relay.text(f"https://dns.google/resolve?name=_dmarc.{domain}&type=TXT")).json().get("Answer"))
+    except Exception:
+        pass
+    return out

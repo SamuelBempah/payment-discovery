@@ -225,17 +225,16 @@ def mentions(company, domain, search, limit=14):
 
 # ---------------------------------------------------------------- earlier versions and subdomains
 def _json(url, params=None, timeout=25):
-    import httpx
-    from .fetcher import USER_AGENT
-    reply = httpx.get(url, params=params, timeout=timeout, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
-    reply.raise_for_status()
+    from .fetcher import api_get
+    reply = api_get(url, params=params, timeout=timeout)
+    if reply.status_code >= 400:
+        raise RuntimeError(f"status {reply.status_code}")
     return reply.json()
 
 
 def _raw(url, timeout=25):
-    import httpx
-    from .fetcher import USER_AGENT
-    reply = httpx.get(url, timeout=timeout, headers={"User-Agent": USER_AGENT}, follow_redirects=True)
+    from .fetcher import api_get
+    reply = api_get(url, timeout=timeout)
     return reply.text if reply.status_code == 200 else ""
 
 

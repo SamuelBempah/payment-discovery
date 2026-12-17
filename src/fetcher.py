@@ -15,13 +15,64 @@ _client = httpx.Client(headers={"User-Agent": USER_AGENT}, follow_redirects=True
                        limits=httpx.Limits(max_connections=60, max_keepalive_connections=30))
 
 # A registered computer (for example "SAM") that fetches pages when this network blocks them. See remote.py.
-REMOTE = {"relay": None, "mode": "off", "net_fails": 0, "prefer": False, "lock": threading.Lock(), "via_remote": 0}
+REMOTE = {"relay": None, "mode": "off", "net_fails": 0, "prefer": False, "lock": threading.Lock(), "via_remote": 0, "search": None}
 BLOCK_STATUS = (401, 403, 407, 429, 451, 502, 503, 520, 521, 522, 523, 524, 525, 526)
 
 
-def configure_remote(relay, mode):
+def configure_remote(relay, mode, search=None):
     with REMOTE["lock"]:
-        REMOTE.update(relay=relay if mode in ("auto", "always") else None, mode=mode if relay else "off", net_fails=0, prefer=False, via_remote=0)
+        REMOTE.update(relay=relay if mode in ("auto", "always") else None, mode=mode if relay else "off", net_fails=0, prefer=False, via_remote=0,
+                      search=search if relay else None)
+
+
+def remote_first():
+    """True when everything should go through the chosen computer first (mode 'always', or this network proved to block us)."""
+    return bool(REMOTE["relay"]) and (REMOTE["mode"] == "always" or REMOTE["prefer"])
+
+
+def note_network_failure():
+    """Three network failures in a row: this network blocks us, so go through the chosen computer first from now on."""
+    if REMOTE["relay"] and REMOTE["mode"] == "auto":
+        with REMOTE["lock"]:
+            REMOTE["net_fails"] += 1
+            if REMOTE["net_fails"] >= 3:
+                REMOTE["prefer"] = True
+
+
+class _Reply:
+    def __init__(self, text, status_code):
+        self.text, self.status_code = text, status_code
+
+    def json(self):
+        from .remote import RemoteResponse
+        return RemoteResponse(self.text).json()
+
+
+def api_get(url, params=None, timeout=20, headers=None):
+    """A GET for public look-ups (registries, archives, app stores, search indexes). Direct first, or through the chosen computer when
+    this network blocks us. Returns an object with status_code, text and json(). Raises only when both routes fail."""
+    from urllib.parse import urlencode
+    full = url + (("&" if "?" in url else "?") + urlencode(params)) if params else url
+    relay = REMOTE["relay"]
+
+    def remote():
+        text = relay.text(full)
+        with REMOTE["lock"]:
+            REMOTE["via_remote"] += 1
+        return _Reply(text, 200)
+    if relay and remote_first():
+        try:
+            return remote()
+        except Exception:
+            pass
+    try:
+        reply = _client.get(url, params=params, timeout=timeout, headers=headers)
+        return reply
+    except Exception:
+        note_network_failure()
+        if relay and REMOTE["mode"] in ("auto", "always"):
+            return remote()
+        raise
 
 
 def remote_summary():
@@ -197,7 +248,7 @@ def _via_remote(url):
 
 def get_page(url, use_browser=True):
     relay, mode = REMOTE["relay"], REMOTE["mode"]
-    if relay and (mode == "always" or REMOTE["prefer"]) and can_fetch(url):
+    if relay and remote_first() and can_fetch(url):
         got = _via_remote(url)
         if got.get("ok"):
             return got
@@ -209,11 +260,8 @@ def get_page(url, use_browser=True):
             REMOTE["net_fails"] = 0
         return page
     if relay and mode == "auto" and _blocked(page):
-        if _network_failure(page):  # three network failures in a row: this network is blocking us, so go through the computer first
-            with REMOTE["lock"]:
-                REMOTE["net_fails"] += 1
-                if REMOTE["net_fails"] >= 3:
-                    REMOTE["prefer"] = True
+        if _network_failure(page):
+            note_network_failure()
         got = _via_remote(url)
         if got.get("ok"):
             return got

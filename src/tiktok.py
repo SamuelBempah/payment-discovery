@@ -337,6 +337,10 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
             except Exception:
                 pass
 
+    return _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai)
+
+
+def _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai):
     deep = [r for r in rows if not stopped()]
     for number, row in enumerate(deep, start=1):
         if row["link"] and lookup_site and "tiktok.com" not in row["link"]:
@@ -361,3 +365,137 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
     if not rows and not notes:
         notes.append("No Ghanaian business accounts were found for these searches.")
     return outcome
+
+
+# ---------------------------------------------------------------- through a registered computer (when this network blocks TikTok)
+LINK_LINE = re.compile(r'^\[\d+\]\s+link\s+"(.*?)"\s+->\s+(\S+)\s*$')
+
+
+def anchors_from_reads(outputs):
+    """Links to accounts and videos from the browser agent's `read` results -> [{"href","text"}]."""
+    anchors = []
+    for output in outputs:
+        for line in str(output or "").splitlines():
+            match = LINK_LINE.match(line.strip())
+            if not match:
+                continue
+            href = match.group(2)
+            if href.startswith("/@"):
+                href = "https://www.tiktok.com" + href
+            if "/@" in href:
+                anchors.append({"href": href, "text": match.group(1)})
+    return anchors
+
+
+def _count(text):
+    match = re.match(r"^([\d][\d.,]*)\s*([KMBkmb]?)$", str(text or "").strip())
+    if not match:
+        return 0
+    factor = {"": 1, "k": 1_000, "m": 1_000_000, "b": 1_000_000_000}[match.group(2).lower()]
+    return int(float(match.group(1).replace(",", "")) * factor)
+
+
+def parse_profile_text(output, handle):
+    """Name, bio, followers and link in bio from what a browser read of a public profile page. {} when nothing useful."""
+    text = str(output or "")
+    title = (re.search(r"^PAGE:\s*(.*)$", text, re.MULTILINE) or [None, ""])[1]
+    name = re.sub(r"\s*\(@.*$|\s*\|\s*TikTok.*$", "", title).strip()
+    body_match = re.search(r"\nTEXT:\n(.*?)\n\nELEMENTS", text, re.DOTALL)
+    body = body_match.group(1) if body_match else ""
+    lines = [l.strip() for l in body.splitlines() if l.strip()]
+    followers = 0
+    stats_at = -1
+    for index, line in enumerate(lines):
+        found = re.search(r"([\d][\d.,]*\s?[KMBkmb]?)\s*Followers", line, re.IGNORECASE)
+        if found:
+            followers, stats_at = _count(found.group(1).replace(" ", "")), index
+            break
+        if line.lower() == "followers" and index > 0 and _count(lines[index - 1]):
+            followers, stats_at = _count(lines[index - 1]), index
+            break
+    stop = {"videos", "reposts", "liked", "favorites", "popular", "latest", "oldest", "log in", "sign up"}
+    bio = []
+    for line in lines[stats_at + 1:stats_at + 8] if stats_at >= 0 else []:
+        if line.lower() in stop or re.fullmatch(r"[\d.,KMBkmb ]+(Likes|Following|Followers)?", line):
+            continue
+        bio.append(line)
+        if len(bio) >= 4:
+            break
+    link = ""
+    for line in text.split("ELEMENTS", 1)[-1].splitlines():
+        match = LINK_LINE.match(line.strip())
+        if match and match.group(2).startswith("http") and "tiktok.com" not in match.group(2) and len(match.group(2)) < 80:
+            link = match.group(2)
+            break
+    if not (followers or bio):
+        return {}
+    return {"handle": handle, "name": name, "bio": " ".join(bio)[:400], "verified": False, "followers": followers, "videos": 0, "link": link,
+            "region": "", "business_account": False}
+
+
+def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=None, should_stop=None, lookup_site=None, profile_ai=None, see=None):
+    """The same pass as collect(), with every page opened by a registered computer's browser (a hidden one, no TikTok login).
+    Reads text rather than the page's data, so followers and bios are best effort. If TikTok shows a check, it says so."""
+    from datetime import datetime, timezone
+    emit = progress or (lambda event: None)
+    stopped = should_stop or (lambda: False)
+    queries = [q.strip() for q in (queries or DEFAULT_QUERIES) if q.strip()][:20]
+    seen, notes, rows = {}, [], []
+    outcome = {"kind": "tiktok", "title": "TikTok businesses", "created": datetime.now(timezone.utc).isoformat(), "queries": queries, "rows": rows,
+               "notes": notes, "count": 0, "stopped": False, "via": getattr(relay, "name", "") or "remote computer"}
+
+    def say(message, percent=None, row=None):
+        emit({"message": message, "percent": percent, "row": row})
+
+    for number, query in enumerate(queries, start=1):
+        if stopped():
+            break
+        say(f"Searching TikTok through {outcome['via']}: {query}", int(25 * (number - 1) / max(len(queries), 1)))
+        try:
+            outputs = relay.browse("https://www.tiktok.com/search/video?q=" + quote(query), scrolls=scrolls)
+        except Exception as error:
+            notes.append(f"{outcome['via']} could not open the TikTok search for '{query}': {str(error)[:100]}")
+            continue
+        anchors = anchors_from_reads(outputs)
+        if not anchors:
+            if any(_needs_person(o) for o in outputs):
+                notes.append(f"TikTok showed a security check or login on {outcome['via']} for '{query}'. Complete it once in that computer's browser (Cogni, Your devices, watch the browser), then run this again.")
+            else:
+                notes.append(f"TikTok showed no results for '{query}' on {outcome['via']}.")
+            continue
+        for handle, entry in collect_anchors(anchors).items():
+            known = seen.setdefault(handle, {"videos": [], "text": "", "queries": []})
+            known["videos"] = (known["videos"] + [v for v in entry["videos"] if v["url"] not in {x["url"] for x in known["videos"]}])[:5]
+            known["text"] = (known["text"] + " " + entry["text"]).strip()[:800]
+            if query not in known["queries"]:
+                known["queries"].append(query)
+
+    handles = sorted(seen, key=lambda h: (-len(seen[h]["queries"]), -len(seen[h]["videos"])))[:max_profiles]
+    say(f"Found {len(seen)} accounts; reading {len(handles)} profiles", 25)
+    for number, handle in enumerate(handles, start=1):
+        if stopped():
+            break
+        say(f"Reading @{handle}", 25 + int(45 * number / max(len(handles), 1)))
+        url = f"https://www.tiktok.com/@{handle}"
+        profile = {}
+        try:
+            profile = parse_profile_text((relay.browse(url, 0) or [""])[0], handle)
+        except Exception as error:
+            notes.append(f"@{handle}: {str(error)[:80]}")
+        verdict = judge(handle, profile, seen[handle]["text"])
+        if not verdict["keep"]:
+            continue
+        image_text = ""
+        if see:
+            try:
+                say(f"Cogni is reading the pictures on @{handle}", None)
+                image_text = (see(relay.screenshot(url), PROFILE_INSTRUCTION) or "").strip()
+            except Exception as error:
+                notes.append(f"@{handle}: picture reading failed ({str(error)[:60]})")
+        contacts = contacts_from(f"{profile.get('bio', '')} {seen[handle]['text']} {image_text}", profile.get("link", ""))
+        row = {"handle": handle, "url": url, "name": profile.get("name", ""), "bio": profile.get("bio", ""), "followers": profile.get("followers", 0),
+               "verified": False, "link": profile.get("link", ""), "queries": seen[handle]["queries"], "videos": seen[handle]["videos"],
+               "readable": bool(profile), "image_text": image_text[:1200], **contacts, **verdict, "site": None, "profile_ai": None}
+        rows.append(row)
+        say(f"Kept @{handle}", None, row)
+    return _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai)

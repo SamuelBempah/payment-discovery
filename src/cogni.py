@@ -316,6 +316,7 @@ def review(company, website, pages, categories, company_domain, ask_fn=None):
             outcome["unverified"].append({"kind": "provider", "name": name,
                                           "quote": str(item.get("quote", ""))[:200]})
     outcome["note"] = str(answer.get("note", ""))[:300]
+    outcome["channel"] = str(answer.get("channel", ""))[:20]
     outcome["used"] = True
     return outcome
 
@@ -590,6 +591,7 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
         else:
             outcome["unverified"].append({"kind": "provider", "name": name, "quote": str(item.get("quote", ""))[:200]})
     outcome["note"] = str(answer.get("note", ""))[:300]
+    outcome["channel"] = str(answer.get("channel", ""))[:20]
     outcome["reported"] = len(answer.get("methods", [])) + len(answer.get("providers", []))
     outcome["used"] = True
     return outcome

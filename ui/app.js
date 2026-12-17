@@ -383,12 +383,18 @@ function renderResult(result) {
 
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Payment" }), h("span", { text: "How the business takes payment" })));
   root.append(h("div", { class: "tiles" },
-    tile("Channel", h("span", { class: "badge " + result.channel, text: result.channel }), true),
+    tile("Channel", h("span", { class: "badge " + result.channel, text: result.channel_label || result.channel }), true),
     tile("Payment methods", String(result.methods.length)),
     tile("Providers", String((result.providers || []).length)),
     tile("Pages read", String(companyPages)),
     tile("Search sources", String(searchPages))));
 
+  if (result.channel_source && result.channel_source !== "methods" && (result.channel_basis || []).length) {
+    root.append(h("div", { class: "card" },
+      h("h3", {}, "Why " + result.channel, h("span", { class: "ai-tag mono", text: result.channel_source === "cogni" ? "COGNI" : "INFERRED" })),
+      h("p", { class: "muted", text: "The site states no payment method, so this is a low-confidence reading of how the business describes itself, not a confirmed payment method." }),
+      result.channel_basis.map((b) => h("div", {}, h("b", { text: b.cue }), h("span", { class: "mono muted", text: b.quote ? "  “" + b.quote + "”" : "" })))));
+  }
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Payment methods" }),
     h("span", { text: "Open a method to see the evidence" })));
 
@@ -427,7 +433,7 @@ function renderResult(result) {
       ai.used
         ? h("p", { class: "muted", text: (ai.added_methods + ai.added_providers
             ? "Cogni's " + (ai.mode === "quick" ? "quick review" : "deep dive (" + (ai.visited || 0) + " pages read)") + " found " + ai.added_methods + " more method(s) and " + ai.added_providers + " more provider(s). Each cites a page; those TillScout could re-open and check are confirmed, the rest are marked unconfirmed."
-            : "Cogni found nothing extra beyond the normal check.") + (ai.note ? " " + ai.note : "") })
+            : "Cogni read " + (ai.visited || 0) + " page(s) and found no payment method stated on the site.") + (ai.note ? " " + ai.note : "") })
         : h("p", { class: "muted", text: "The Cogni review did not finish: " + ai.error }),
       ai.answer ? h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni reported (" + (ai.reported || 0) + " findings)" }),
         h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: ai.answer })) : null,
@@ -541,7 +547,6 @@ async function loadSettings() {
   $("#set-autoupdate").checked = settings.auto_update;
   $("#set-ai").checked = settings.ai_review !== false;
   $("#set-ai-images").checked = settings.ai_images !== false;
-  $("#set-full-profile").checked = settings.full_profile !== false;
   $("#set-deep-trace").checked = settings.deep_trace !== false;
   $("#set-workers").value = settings.crawl_workers || 8;
   $("#set-workers-val").textContent = settings.crawl_workers || 8;
@@ -573,7 +578,6 @@ function queueSave() {
       auto_update: $("#set-autoupdate").checked,
       ai_review: $("#set-ai").checked,
       ai_images: $("#set-ai-images").checked,
-      full_profile: $("#set-full-profile").checked,
       deep_trace: $("#set-deep-trace").checked,
       crawl_workers: Number($("#set-workers").value),
       remote_mode: $("#set-remote-mode").value,
@@ -593,7 +597,6 @@ async function refreshAi() {
   const [state, settings] = await Promise.all([api().cogni_status(), api().get_settings()]);
   const on = state.connected && settings.ai_review !== false;
   $("#step-ai").hidden = !on;
-  document.querySelector("#steps li[data-stage=profile]").hidden = settings.full_profile === false;
   $("#ai-form").hidden = state.connected;
   $("#ai-disconnect").hidden = !state.connected;
   $("#ai-status").textContent = state.connected
@@ -702,7 +705,6 @@ function wire() {
   $("#set-autoupdate").addEventListener("change", queueSave);
   $("#set-ai").addEventListener("change", queueSave);
   $("#set-ai-images").addEventListener("change", queueSave);
-  $("#set-full-profile").addEventListener("change", queueSave);
   $("#set-deep-trace").addEventListener("change", queueSave);
   $("#set-workers").addEventListener("input", queueSave);
   $("#set-remote-mode").addEventListener("change", queueSave);

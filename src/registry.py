@@ -71,7 +71,31 @@ def parse_matches(text):
 
 
 def search_portal(url, name, use_browser=True):
-    """Type the name into the page's search box. Returns {"text","shot","url","error","needs_person"}."""
+    """Type the name into the page's search box. Returns {"text","shot","url","error","needs_person"}.
+    Through the chosen remote computer when this network blocks us (or when the local browser could not use the page)."""
+    from . import fetcher
+    relay = fetcher.REMOTE["relay"]
+    if relay and fetcher.remote_first():
+        try:
+            got = relay.form_search(url, name)
+            if got.get("text") or got.get("shot"):
+                got["needs_person"] = got.get("needs_person") or any(w in (got.get("text") or "").lower() for w in CHECK_WORDS)
+                return got
+        except Exception:
+            pass
+    local = _local_portal(url, name)
+    if local.get("error") and relay and fetcher.REMOTE["mode"] in ("auto", "always"):
+        try:
+            got = relay.form_search(url, name)
+            if got.get("text") or got.get("shot"):
+                got["needs_person"] = got.get("needs_person") or any(w in (got.get("text") or "").lower() for w in CHECK_WORDS)
+                return got
+        except Exception as error:
+            local["error"] += f" | remote computer: {str(error)[:80]}"
+    return local
+
+
+def _local_portal(url, name):
     from playwright.sync_api import sync_playwright
     from .fetcher import launch_browser
     out = {"text": "", "shot": None, "url": url, "error": "", "needs_person": False}

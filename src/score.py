@@ -71,3 +71,49 @@ def classify_channel(rows):
     if offline:
         return "Physical"
     return "Undetermined"
+
+
+# ---------------------------------------------------------------- channel inference
+ONLINE_CUES = (
+    "add to cart", "add to basket", "checkout", "buy now", "shop online", "online store", "online shop",
+    "pay online", "online payment", "payment link", "enrol online", "enroll online", "register online",
+    "book online", "apply online", "order online", "subscribe", "online, instructor-led", "instructor-led online",
+    "online training", "online course", "e-learning", "webinar", "download", "sign up", "create an account",
+)
+PHYSICAL_CUES = (
+    "visit us", "our office", "our offices", "walk-in", "walk in", "in-person", "in person", "on-site", "onsite",
+    "showroom", "our shop", "our store", "pay at the office", "pay at the counter", "pay in cash", "cash payment",
+    "cheque", "classroom", "campus", "our branch", "opening hours", "business hours", "collect in store",
+)
+
+
+def _plain(html):
+    try:
+        from bs4 import BeautifulSoup
+        return BeautifulSoup(html or "", "lxml").get_text(" ", strip=True)
+    except Exception:
+        return html or ""
+
+
+def infer_channel(pages):
+    """Guess the channel from how the business describes itself when it states no payment method.
+
+    Returns (channel, basis) where basis is a list of {"cue", "page", "quote"}. The result is a
+    labelled low-confidence inference, never a stated payment method."""
+    online, physical = [], []
+    for page in pages:
+        text = _plain(page.get("html", ""))
+        lower = text.lower()
+        for bucket, cues in ((online, ONLINE_CUES), (physical, PHYSICAL_CUES)):
+            for cue in cues:
+                at = lower.find(cue)
+                if at >= 0 and not any(b["cue"] == cue for b in bucket):
+                    bucket.append({"cue": cue, "page": page["url"],
+                                   "quote": text[max(0, at - 50):at + len(cue) + 70].strip()})
+    if online and physical:
+        return "Both", (online[:2] + physical[:2])
+    if online:
+        return "Online", online[:4]
+    if physical:
+        return "Physical", physical[:4]
+    return "Undetermined", []

@@ -35,6 +35,7 @@ window.Prospect = (() => {
       h("summary", {}, h("b", { text: name }), "  ", statusBadge(juris.status), "  ",
         h("span", { class: "muted mono", text: report.entity.website || "no website found" })),
       (report.errors || []).map((e) => h("p", { class: "muted", text: e })),
+      report.business && window.Tools && Object.keys(report.business).length ? window.Tools.businessCard(report.business) : null,
       report.sections.map((s) => sectionBlock(s, s.title === "Ghana resellers and partners" ? 0 : ++n)),
       h("div", { class: "row-actions" },
         h("button", { class: "btn btn-signal btn-sm", type: "button", onclick: async (e) => {

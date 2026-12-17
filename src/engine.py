@@ -9,7 +9,7 @@ from .extract import find_payment_terms, load_keywords
 from .fetcher import get_page
 from .providers import find_provider_signals, load_providers, summarise_providers
 from .find_website import confident_match, rank_candidates, search_payment_snippets, search_websites, tidy_name
-from .score import classify_channel, summarise
+from .score import classify_channel, infer_channel, summarise
 
 
 class Stopped(Exception):
@@ -143,7 +143,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
             checked["html"], checked["url"], checked["source"], providers))
     provider_rows = summarise_providers(provider_evidence, providers, company_domain)
 
-    ai_result = {"used": False, "error": "", "note": "", "unverified": [], "added_methods": 0, "added_providers": 0}
+    ai_result = {"used": False, "error": "", "note": "", "unverified": [], "added_methods": 0, "added_providers": 0, "channel": ""}
     if ai:
         step("ai", "Cogni is researching this organisation (deep dive)", 92)
         quiet = [92]
@@ -181,9 +181,19 @@ def investigate(company_name, website, progress=None, should_stop=None,
         ai_result.update(used=review["used"], error=review["error"], note=review["note"],
                          unverified=review["unverified"], mode=review.get("mode", "deep"),
                          answer=review.get("answer", ""), reported=review.get("reported", 0),
-                         visited=len(review.get("visited", [])))
+                         visited=len(review.get("visited", [])),
+                         channel=review.get("channel", ""))
 
     rows = summarise(evidence, company_domain)
+    channel, channel_source, channel_basis = classify_channel(rows), "methods", []
+    if channel == "Undetermined":
+        said = (ai_result.get("channel") or "").strip().capitalize()
+        if said in ("Online", "Physical", "Both"):
+            channel, channel_source = said, "cogni"
+            channel_basis = [{"cue": "Cogni", "page": website, "quote": ai_result.get("note", "")}]
+        else:
+            channel, channel_basis = infer_channel(pages)
+            channel_source = "inferred" if channel != "Undetermined" else "methods"
     business = None
     if profiler:
         step("profile", "Building the business profile: owner, locations, contacts, residency", 96)
@@ -211,7 +221,10 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "domain": company_domain,
         "status": status,
         "blocked_reason": blocked_reason,
-        "channel": classify_channel(rows),
+        "channel": channel,
+        "channel_label": channel + (" (inferred)" if channel_source == "inferred" else " (per Cogni)" if channel_source == "cogni" else ""),
+        "channel_source": channel_source,
+        "channel_basis": channel_basis,
         "methods": rows,
         "evidence": evidence,
         "providers": provider_rows,

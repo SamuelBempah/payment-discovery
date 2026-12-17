@@ -18,7 +18,7 @@ PAGE_INSTRUCTION = (
     "Say 'logo only' next to a method that is shown just as a logo. Do not guess anything that is not visible.")
 
 
-def screenshots(url, slices=2, timeout=40):
+def _local_screenshots(url, slices=2, timeout=40):
     """JPEG bytes for the top of a page and (if it is long) its bottom, where footers keep registration numbers."""
     if not can_fetch(url):
         return [], "Blocked by robots.txt"
@@ -47,6 +47,24 @@ def screenshots(url, slices=2, timeout=40):
         return shots, ""
     except Exception as error:
         return [], f"Screenshot failed: {str(error)[:120]}"
+
+
+def screenshots(url, slices=2, timeout=40):
+    """Screenshots of a page: from the chosen remote computer when this network blocks us (or when the local browser fails)."""
+    from . import fetcher
+    relay = fetcher.REMOTE["relay"]
+    if relay and fetcher.remote_first() and can_fetch(url):
+        try:
+            return [relay.screenshot(url)], ""
+        except Exception:
+            pass
+    shots, error = _local_screenshots(url, slices, timeout)
+    if not shots and relay and fetcher.REMOTE["mode"] in ("auto", "always") and error != "Blocked by robots.txt":
+        try:
+            return [relay.screenshot(url)], ""
+        except Exception as remote_error:
+            return [], f"{error} | remote computer: {str(remote_error)[:80]}"
+    return shots, error
 
 
 def read_page_images(url, see, instruction=PAGE_INSTRUCTION, slices=2):

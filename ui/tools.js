@@ -334,7 +334,7 @@ window.Tools = (() => {
       $("#bulk-go").disabled = false;
     });
     $("#bulk-go").addEventListener("click", async () => {
-      const out = await api().bulk_start({ payments: $("#bulk-payments").checked, cogni: $("#bulk-cogni").checked, business: $("#bulk-business").checked, title: picked ? picked.file : "Website list" });
+      const out = await api().bulk_start({ payments: $("#bulk-payments").checked, cogni: $("#bulk-cogni").checked, title: picked ? picked.file : "Website list" });
       if (!out.ok) { toast(out.error); return; }
       $("#bulk-title").textContent = picked.count + " websites";
       $("#bulk-live").replaceChildren();

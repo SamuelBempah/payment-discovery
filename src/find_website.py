@@ -15,14 +15,25 @@ BACKENDS = ["auto", "duckduckgo", "bing", "brave", "yahoo"]
 
 
 def run_search(query, max_results):
+    from . import fetcher
+    hook = fetcher.REMOTE.get("search")
+    if hook and fetcher.remote_first():  # this network blocks the search engines: the chosen computer searches
+        hits = hook(query, max_results)
+        if hits:
+            return hits
+    failures = 0
     for backend in BACKENDS:
         try:
             results = list(DDGS().text(query, max_results=max_results, backend=backend))
             if results:
                 return results
         except Exception:
-            pass
+            failures += 1
         time.sleep(1)
+    if hook:
+        if failures == len(BACKENDS):  # every search engine refused or was unreachable: this network blocks them
+            fetcher.note_network_failure()
+        return hook(query, max_results)
     return []
 
 

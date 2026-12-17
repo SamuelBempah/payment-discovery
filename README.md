@@ -116,3 +116,9 @@ crawl through it sees a little less than a direct one. Cogni's own research may 
 Crawling is faster: pages are read by a pool of workers (Settings, 1 to 16, default 8) with no waiting for the slowest in a batch,
 connections are reused, one hidden browser is kept open instead of started for every page, and the registry search, social pages, owner
 trace, reviews and old-copy checks run side by side. Requests to one site are still spaced slightly apart, and robots.txt is respected.
+
+## Crawler vs Prospects
+
+- **Crawler** (and Website list) answers one question: does this organisation take payment online, physically, or both, and with which methods and providers. When the site states no method, the channel is shown as an inferred reading (for example "Online (inferred)") with the quotes behind it, or Cogni's own verdict when it gives one.
+- **Prospects** runs the full-fledged crawl: owner and directors, locations, contacts, registry checks, residency and the deep trace.
+- Every network part (pages, look-ups, search, DNS over HTTPS, screenshots, the registry form, TikTok) goes through the computer chosen in Settings when the network blocks you, or always if you set it so. The Cogni cloud API, TLS certificate and WHOIS (port 43) checks are called directly and cannot be routed.

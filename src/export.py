@@ -20,10 +20,10 @@ def method_rows(result):
     rows = []
     for method in result["methods"]:
         sources = "; ".join(f"{label}: {url}" for url, label in method["pages"].items())
-        rows.append([result["company"], result["website"], result["channel"], method["category"],
+        rows.append([result["company"], result["website"], result.get("channel_label") or result["channel"], method["category"],
                      method["term"], method["confidence"], method["points"], sources])
     if not rows:
-        rows.append([result["company"], result["website"], result["channel"], "", "(none found)",
+        rows.append([result["company"], result["website"], result.get("channel_label") or result["channel"], "", "(none found)",
                      "", 0, result.get("blocked_reason", "")])
     return rows
 
@@ -36,7 +36,7 @@ def export_csv(result, path):
             writer.writerow([safe_text(cell) for cell in row])
         for row in result.get("providers", []):
             sources = "; ".join(f"{label}: {url}" for url, label in row["pages"].items())
-            writer.writerow([safe_text(c) for c in [result["company"], result["website"], result["channel"],
+            writer.writerow([safe_text(c) for c in [result["company"], result["website"], result.get("channel_label") or result["channel"],
                              "Payment service provider", row["provider"], row["confidence"],
                              row["points"], sources]])
 

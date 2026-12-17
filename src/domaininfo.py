@@ -47,8 +47,8 @@ GH_PLACES = ("accra", "kumasi", "tema", "takoradi", "tamale", "cape coast", "sun
 
 
 def _get(url, **kwargs):
-    return httpx.get(url, headers={"User-Agent": USER_AGENT, "Accept": "application/json"}, timeout=TIMEOUT,
-                     follow_redirects=True, **kwargs)
+    from .fetcher import api_get
+    return api_get(url, params=kwargs.get("params"), timeout=TIMEOUT, headers={"User-Agent": USER_AGENT, "Accept": "application/json"})
 
 
 def registered_domain(text):
@@ -288,6 +288,13 @@ def dns_records(domain):
             out["a"] = sorted({info[4][0] for info in socket.getaddrinfo(domain, 443, socket.AF_INET)})
         except Exception:
             pass
+    from . import fetcher
+    if not (out["a"] or out["ns"] or out["mx"]) and fetcher.REMOTE["relay"]:  # DNS is blocked here: ask over HTTPS through the chosen computer
+        from .remote import doh_records
+        try:
+            return doh_records(fetcher.REMOTE["relay"], domain)
+        except Exception:
+            pass
     return out
 
 
@@ -380,11 +387,16 @@ def site_profile(html, base_url):
 def front_page(domain, use_browser=True):
     """Fetch the home page politely. Sites that draw themselves with JavaScript come back empty from a plain request,
     so those are opened in the real browser too. Returns (html, final_url, headers, error)."""
+    from . import fetcher
     last = "Could not connect"
     for url in (f"https://{domain}/", f"https://www.{domain}/", f"http://{domain}/"):
         try:
             if not can_fetch(url):
                 return "", url, {}, "robots.txt does not allow reading this site"
+            if fetcher.remote_first():  # this network blocks sites: the chosen computer opens it
+                got = get_page(url, use_browser=use_browser)
+                if got.get("ok"):
+                    return got["html"], got["url"], {}, ("challenge" if got.get("challenge") or looks_like_challenge(got["html"]) else "")
             response = httpx.get(url, headers={"User-Agent": USER_AGENT}, timeout=TIMEOUT, follow_redirects=True)
             if response.status_code == 200:
                 html, final = response.text, str(response.url)
@@ -402,6 +414,11 @@ def front_page(domain, use_browser=True):
             last = f"HTTP status {response.status_code}"
         except Exception as error:
             last = f"Could not connect ({str(error)[:60]})"
+            fetcher.note_network_failure()
+            if fetcher.REMOTE["relay"] and fetcher.REMOTE["mode"] in ("auto", "always"):
+                got = get_page(url, use_browser=use_browser)
+                if got.get("ok"):
+                    return got["html"], got["url"], {}, ("challenge" if got.get("challenge") or looks_like_challenge(got["html"]) else "")
     return "", "", {}, last
 
 
