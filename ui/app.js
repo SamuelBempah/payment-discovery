@@ -543,6 +543,10 @@ async function loadSettings() {
   $("#set-ai-images").checked = settings.ai_images !== false;
   $("#set-full-profile").checked = settings.full_profile !== false;
   $("#set-deep-trace").checked = settings.deep_trace !== false;
+  $("#set-workers").value = settings.crawl_workers || 8;
+  $("#set-workers-val").textContent = settings.crawl_workers || 8;
+  $("#set-remote-mode").value = settings.remote_mode || "auto";
+  refreshDevices(settings.remote_device);
   $("#set-crawl-pages").value = settings.crawl_pages || 120;
   $("#set-crawl-pages-val").textContent = settings.crawl_pages || 120;
   $("#set-crawl-min").value = settings.crawl_minutes || 7;
@@ -558,6 +562,7 @@ function queueSave() {
   $("#set-pages-val").textContent = $("#set-pages").value;
   $("#set-ai-min-val").textContent = $("#set-ai-min").value + " min";
   $("#set-crawl-pages-val").textContent = $("#set-crawl-pages").value;
+  $("#set-workers-val").textContent = $("#set-workers").value;
   $("#set-crawl-min-val").textContent = $("#set-crawl-min").value + " min";
   clearTimeout(saveTimer);
   showSaveStatus("saving");
@@ -570,6 +575,10 @@ function queueSave() {
       ai_images: $("#set-ai-images").checked,
       full_profile: $("#set-full-profile").checked,
       deep_trace: $("#set-deep-trace").checked,
+      crawl_workers: Number($("#set-workers").value),
+      remote_mode: $("#set-remote-mode").value,
+      remote_device: $("#set-remote-device").value,
+      remote_name: $("#set-remote-device").selectedOptions[0] ? $("#set-remote-device").selectedOptions[0].dataset.name || "" : "",
       crawl_pages: Number($("#set-crawl-pages").value),
       crawl_minutes: Number($("#set-crawl-min").value),
       ai_minutes: Number($("#set-ai-min").value),
@@ -695,6 +704,16 @@ function wire() {
   $("#set-ai-images").addEventListener("change", queueSave);
   $("#set-full-profile").addEventListener("change", queueSave);
   $("#set-deep-trace").addEventListener("change", queueSave);
+  $("#set-workers").addEventListener("input", queueSave);
+  $("#set-remote-mode").addEventListener("change", queueSave);
+  $("#set-remote-device").addEventListener("change", queueSave);
+  $("#set-remote-refresh").addEventListener("click", () => refreshDevices($("#set-remote-device").value));
+  $("#set-remote-test").addEventListener("click", async (e) => {
+    const id = $("#set-remote-device").value;
+    if (!id) { toast("Choose a computer first."); return; }
+    const out = await withBusy(e.currentTarget, "Testing…", () => api().remote_test(id));
+    $("#set-remote-note").textContent = out.ok ? "It works: opened a page in " + out.seconds + " seconds." : (out.error || "It did not work.");
+  });
   $("#set-crawl-pages").addEventListener("input", queueSave);
   $("#set-crawl-min").addEventListener("input", queueSave);
   $("#set-registry").addEventListener("click", () => api().open_registry_config());
@@ -724,3 +743,18 @@ function boot() {
 
 if (window.pywebview && window.pywebview.api) boot();
 else window.addEventListener("pywebviewready", boot);
+
+
+async function refreshDevices(selected) {
+  const box = $("#set-remote-device");
+  const note = $("#set-remote-note");
+  const out = await api().remote_devices();
+  if (!out.ok) { note.textContent = out.error; return; }
+  box.replaceChildren(h("option", { value: "", text: "None chosen" }), ...out.devices.map((d) => {
+    const opt = h("option", { value: d.id, text: d.name + (d.online ? "" : " (offline)") + (d.online && !d.gui ? " (no screen permission)" : "") });
+    opt.dataset.name = d.name;
+    return opt;
+  }));
+  box.value = selected || out.chosen || "";
+  note.textContent = out.devices.length ? "" : "No computers are registered in your Cogni account yet.";
+}

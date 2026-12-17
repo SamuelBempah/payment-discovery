@@ -1,12 +1,45 @@
-import httpx
-from bs4 import BeautifulSoup
+import queue
+import threading
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
+
+import httpx
+from bs4 import BeautifulSoup
 from playwright.sync_api import sync_playwright
 
 USER_AGENT = "GRA-Ecommerce-Unit-Payment-Discovery/1.0"
 
 robots_cache = {}
+# One shared connection pool: new connections for every page were a large part of the crawl's time.
+_client = httpx.Client(headers={"User-Agent": USER_AGENT}, follow_redirects=True, timeout=15,
+                       limits=httpx.Limits(max_connections=60, max_keepalive_connections=30))
+
+# A registered computer (for example "SAM") that fetches pages when this network blocks them. See remote.py.
+REMOTE = {"relay": None, "mode": "off", "net_fails": 0, "prefer": False, "lock": threading.Lock(), "via_remote": 0}
+BLOCK_STATUS = (401, 403, 407, 429, 451, 502, 503, 520, 521, 522, 523, 524, 525, 526)
+
+
+def configure_remote(relay, mode):
+    with REMOTE["lock"]:
+        REMOTE.update(relay=relay if mode in ("auto", "always") else None, mode=mode if relay else "off", net_fails=0, prefer=False, via_remote=0)
+
+
+def remote_summary():
+    relay = REMOTE["relay"]
+    return {"mode": REMOTE["mode"], "name": getattr(relay, "name", "") if relay else "", "pages": REMOTE["via_remote"], "preferred": REMOTE["prefer"]}
+
+
+def _status_of(page):
+    error = page.get("error", "")
+    return int(error.split("HTTP status ")[1][:3]) if "HTTP status " in error and error.split("HTTP status ")[1][:3].isdigit() else 0
+
+
+def _network_failure(page):
+    return not page.get("ok") and (page.get("error", "").startswith(("Request failed", "Timed out")))
+
+
+def _blocked(page):
+    return not page.get("ok") and (_network_failure(page) or _status_of(page) in BLOCK_STATUS)
 
 
 def can_fetch(url):
@@ -16,12 +49,7 @@ def can_fetch(url):
     if base not in robots_cache:
         parser = RobotFileParser()
         try:
-            response = httpx.get(
-                base + "/robots.txt",
-                headers={"User-Agent": USER_AGENT},
-                timeout=10,
-                follow_redirects=True,
-            )
+            response = _client.get(base + "/robots.txt", timeout=8)
             if response.status_code == 200:
                 parser.parse(response.text.splitlines())
             else:
@@ -37,12 +65,8 @@ def fetch_page(url, timeout=15):
     if not can_fetch(url):
         return {"ok": False, "url": url, "html": "", "error": "Blocked by robots.txt"}
 
-    headers = {"User-Agent": USER_AGENT}
-
     try:
-        response = httpx.get(
-            url, headers=headers, timeout=timeout, follow_redirects=True
-        )
+        response = _client.get(url, timeout=timeout)
     except httpx.TimeoutException:
         return {"ok": False, "url": url, "html": "", "error": "Timed out"}
     except Exception as error:
@@ -75,44 +99,130 @@ def launch_browser(playwright):
     raise last_error
 
 
+def _render(browser, url, timeout):
+    page = browser.new_page()
+    try:
+        response = page.goto(url, timeout=timeout * 1000, wait_until="load")
+        try:  # single-page sites draw their content after the first load: let the network settle, then scroll once
+            page.wait_for_load_state("networkidle", timeout=5000)
+        except Exception:
+            pass
+        try:
+            page.mouse.wheel(0, 4000)
+        except Exception:
+            pass
+        page.wait_for_timeout(900)
+        return {"status": response.status if response else 0, "html": page.content(), "url": page.url}
+    finally:
+        try:
+            page.close()
+        except Exception:
+            pass
+
+
+class _Renderer:
+    """One hidden browser kept open between pages (it used to be started again for every page), closed after 45 idle seconds."""
+
+    def __init__(self):
+        self.jobs = queue.Queue()
+        self.lock = threading.Lock()
+        self.thread = None
+
+    def render(self, url, timeout):
+        box = queue.Queue(1)
+        with self.lock:
+            if self.thread is None or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self._loop, daemon=True)
+                self.thread.start()
+            self.jobs.put((url, timeout, box))
+        try:
+            return box.get(timeout=timeout + 90)
+        except queue.Empty:
+            return {"error": "Browser did not answer in time"}
+
+    def _loop(self):
+        playwright = browser = None
+        try:
+            while True:
+                try:
+                    url, timeout, box = self.jobs.get(timeout=45)
+                except queue.Empty:
+                    with self.lock:
+                        if self.jobs.empty():
+                            self.thread = None
+                            break
+                    continue
+                try:
+                    if browser is None:
+                        playwright = sync_playwright().start()
+                        browser = launch_browser(playwright)
+                    box.put(_render(browser, url, timeout))
+                except Exception as error:
+                    box.put({"error": str(error)[:160]})
+                    try:
+                        browser and browser.close()
+                    except Exception:
+                        pass
+                    browser = None
+        finally:
+            for closer in (lambda: browser and browser.close(), lambda: playwright and playwright.stop()):
+                try:
+                    closer()
+                except Exception:
+                    pass
+
+
+_renderer = _Renderer()
+
+
 def fetch_with_browser(url, timeout=30):
     if not can_fetch(url):
         return {"ok": False, "url": url, "html": "", "error": "Blocked by robots.txt"}
+    got = _renderer.render(url, timeout)
+    if got.get("error"):
+        return {"ok": False, "url": url, "html": "", "error": f"Browser failed: {got['error']}"}
+    if got["status"] != 200:
+        return {"ok": False, "url": got["url"], "html": "", "error": f"HTTP status {got['status']}"}
+    return {"ok": True, "url": got["url"], "html": got["html"], "error": ""}
 
-    try:
-        with sync_playwright() as playwright:
-            browser = launch_browser(playwright)
-            page = browser.new_page()
-            response = page.goto(url, timeout=timeout * 1000, wait_until="load")
-            try:  # single-page sites draw their content after the first load: let the network settle, then scroll once
-                page.wait_for_load_state("networkidle", timeout=9000)
-            except Exception:
-                pass
-            try:
-                page.mouse.wheel(0, 4000)
-            except Exception:
-                pass
-            page.wait_for_timeout(2500)
-            status = response.status if response else 0
-            html = page.content()
-            final_url = page.url
-            browser.close()
-    except Exception as error:
-        return {"ok": False, "url": url, "html": "", "error": f"Browser failed: {str(error)[:160]}"}
 
-    if status != 200:
-        return {"ok": False, "url": final_url, "html": "", "error": f"HTTP status {status}"}
-
-    return {"ok": True, "url": final_url, "html": html, "error": ""}
+def _via_remote(url):
+    relay = REMOTE["relay"]
+    got = relay.fetch(url)
+    if got.get("ok"):
+        with REMOTE["lock"]:
+            REMOTE["via_remote"] += 1
+    return got
 
 
 def get_page(url, use_browser=True):
+    relay, mode = REMOTE["relay"], REMOTE["mode"]
+    if relay and (mode == "always" or REMOTE["prefer"]) and can_fetch(url):
+        got = _via_remote(url)
+        if got.get("ok"):
+            return got
     page = fetch_page(url)
     if page["error"] == "Blocked by robots.txt":
         return page
     if page["ok"] and not looks_empty(page["html"]):
+        if REMOTE["net_fails"]:
+            REMOTE["net_fails"] = 0
+        return page
+    if relay and mode == "auto" and _blocked(page):
+        if _network_failure(page):  # three network failures in a row: this network is blocking us, so go through the computer first
+            with REMOTE["lock"]:
+                REMOTE["net_fails"] += 1
+                if REMOTE["net_fails"] >= 3:
+                    REMOTE["prefer"] = True
+        got = _via_remote(url)
+        if got.get("ok"):
+            return got
+        page["error"] += " | " + got.get("error", "")
         return page
     if not use_browser:
+        return page
+    # the local browser is only worth starting when the page loaded but is empty (drawn by JavaScript), or the site answered with a bot check
+    if not (page["ok"] or _status_of(page) in (401, 403, 429, 503)):
         return page
 
     browser_page = fetch_with_browser(url)

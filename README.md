@@ -103,3 +103,16 @@ Ghana App Store and Google Play, and Cogni researches revenue, history and Ghana
 Reports save as Word files in the unit's template (`config/prospect_template.docx`), one per entity or as a weekly report, plus Excel.
 Recommendations are drafts for an officer to review. TillScout never buys or submits anything: a test purchase is the officer's.
 For an access test that counts, run it in Ghana with the VPN off.
+
+## Cogni server (a computer with open internet) and crawl speed
+
+If the Wi-Fi blocks the sites TillScout needs, choose a computer from your Cogni account (for example "SAM", or one you name
+"cogni server") in Settings. In "automatic" mode TillScout fetches directly first and sends a page through that computer when the
+direct fetch is blocked; after three network failures in a row it goes through the computer first. "Always" routes every page through
+it. The computer opens each page in its own hidden browser (open and read only: no shell, no clicking, no typing), so its Cogni agent
+must be running with screen permission (`--allow-gui`). Pages come back as visible text and up to 150 visible links, not raw HTML, so a
+crawl through it sees a little less than a direct one. Cogni's own research may use the computer's browser for pages it cannot read.
+
+Crawling is faster: pages are read by a pool of workers (Settings, 1 to 16, default 8) with no waiting for the slowest in a batch,
+connections are reused, one hidden browser is kept open instead of started for every page, and the registry search, social pages, owner
+trace, reviews and old-copy checks run side by side. Requests to one site are still spaced slightly apart, and robots.txt is respected.

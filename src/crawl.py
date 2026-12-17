@@ -2,8 +2,9 @@
 organisation's own domain, and it reads the pages that say who the business is first: contact, about, team, legal,
 terms, shipping and payment pages, then store locators, then the rest."""
 import re
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from urllib.parse import urljoin, urlparse
 
 import httpx
@@ -11,7 +12,7 @@ import tldextract
 from bs4 import BeautifulSoup
 
 from .discover import SKIP_EXTENSIONS
-from .fetcher import USER_AGENT, can_fetch, get_page
+from .fetcher import REMOTE, USER_AGENT, can_fetch, get_page
 
 # page kind -> words in the link text or address, and how early it should be read
 KINDS = [
@@ -112,11 +113,29 @@ def image_urls(html, base_url, limit=6):
     return out
 
 
-def crawl_site(start_url, max_pages=120, use_browser=True, delay=0.5, progress=None, should_stop=None, existing=None,
-               max_depth=5, fetch=None, workers=4, max_seconds=420):
-    """Read the site's own pages, most informative first, four at a time. `existing` pages already fetched are kept, not
-    re-read. Stops at max_pages, max_depth, or max_seconds. Returns (pages, skipped); each page is
-    {"url", "html", "source": "company website", "kind", "depth"}."""
+DEFAULT_WORKERS = {"n": 8}  # set from Settings
+
+
+def sitemap_via(site_url, base_domain, fetch, limit=500):
+    """Sitemap addresses read through `fetch` (used when a direct request is blocked and a remote computer fetches for us)."""
+    origin = f"{urlparse(site_url).scheme}://{urlparse(site_url).netloc}"
+    got = fetch(origin + "/sitemap.xml")
+    if not got.get("ok"):
+        return []
+    text = BeautifulSoup(got["html"], "lxml").get_text("\n")
+    out = []
+    for loc in re.findall(r"https?://[^\s<>\"']+", text):
+        if same_site(loc, base_domain) and not urlparse(loc).path.lower().endswith(SKIP_EXTENSIONS) and not loc.lower().endswith(".xml"):
+            out.append(loc)
+    return list(dict.fromkeys(out))[:limit]
+
+
+def crawl_site(start_url, max_pages=120, use_browser=True, delay=0.2, progress=None, should_stop=None, existing=None,
+               max_depth=5, fetch=None, workers=None, max_seconds=420):
+    """Read the site's own pages, most informative first, `workers` at a time with no waiting for the slowest of a batch.
+    `existing` pages already fetched are kept, not re-read. Requests start at least `delay` seconds apart. Stops at max_pages,
+    max_depth, or max_seconds. Returns (pages, skipped); each page is {"url", "html", "source": "company website", "kind", "depth"}."""
+    workers = max(1, int(workers or DEFAULT_WORKERS["n"]))
     emit = progress or (lambda message: None)
     stopped = should_stop or (lambda: False)
     fetch = fetch or (lambda url: get_page(url, use_browser=use_browser))
@@ -143,37 +162,55 @@ def crawl_site(start_url, max_pages=120, use_browser=True, delay=0.5, progress=N
         enqueue(start_url, 0)
     emit("Listing the site's pages")
     try:
-        for url in sitemap_urls(start_url, base_domain):
+        listed = sitemap_urls(start_url, base_domain)
+        if not listed and REMOTE["relay"]:
+            listed = sitemap_via(start_url, base_domain, fetch)
+        for url in listed:
             enqueue(url, 2)
     except Exception:
         pass
 
-    def one(item, number):
-        time.sleep(delay * number)  # staggered, so the site never gets four requests in the same instant
+    pace_lock, last_start = threading.Lock(), [0.0]
+
+    def one(item):
+        with pace_lock:  # request starts are spaced `delay` apart across all workers, so the site is never hit in a burst
+            wait = last_start[0] + delay - time.time()
+            if wait > 0:
+                time.sleep(wait)
+            last_start[0] = time.time()
         return item, fetch(item[2])
 
-    while queue and len(pages) < max_pages and not stopped() and time.time() - started < max_seconds:
+    pool = ThreadPoolExecutor(max_workers=max(1, int(workers)))
+    running = {}
+
+    def fill():
         queue.sort(key=lambda q: -q[0])
-        batch = []
-        while queue and len(batch) < workers and len(pages) + len(batch) < max_pages:
+        while queue and len(running) < workers and len(pages) + len(running) < max_pages and not stopped():
             item = queue.pop(0)
             key = item[2].rstrip("/").lower()
             if key in seen:
                 continue
             seen.add(key)
-            batch.append(item)
-        if not batch:
-            continue
-        emit(f"Crawling: {len(pages)} pages read, {len(queue)} waiting ({batch[0][3] or batch[0][2]})")
-        with ThreadPoolExecutor(max_workers=len(batch)) as pool:
-            results = list(pool.map(lambda pair: one(pair[1], pair[0]), enumerate(batch)))
-        for (_priority, depth, url, text), got in results:
-            if not got.get("ok"):
-                skipped.append({"url": url, "error": got.get("error", "")})
-                continue
-            page = {"url": got["url"], "html": got["html"], "source": "company website", "kind": kind_of(url, text), "depth": depth}
-            pages.append(page)
-            if depth < max_depth:
-                for link, label in links_in(got["html"], got["url"], base_domain).items():
-                    enqueue(link, depth + 1, label)
+            running[pool.submit(one, item)] = item
+
+    try:
+        fill()
+        while running:
+            done, _ = wait(list(running), timeout=1, return_when=FIRST_COMPLETED)
+            for future in done:
+                running.pop(future)
+                (_priority, depth, url, text), got = future.result()
+                if not got.get("ok"):
+                    skipped.append({"url": url, "error": got.get("error", "")})
+                    continue
+                pages.append({"url": got["url"], "html": got["html"], "source": "company website", "kind": kind_of(url, text), "depth": depth})
+                emit(f"Crawling: {len(pages)} pages read, {len(queue) + len(running)} waiting ({text or url})")
+                if depth < max_depth:
+                    for link, label in links_in(got["html"], got["url"], base_domain).items():
+                        enqueue(link, depth + 1, label)
+            if stopped() or time.time() - started >= max_seconds:
+                break
+            fill()
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
     return pages, skipped

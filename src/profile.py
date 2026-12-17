@@ -538,7 +538,7 @@ def run(website, company_name, pages, max_pages=120, use_browser=True, progress=
             profile = build(crawled + image_pages, info, company_name, payments)
             profile["image_text"] = [{"page": p["url"], "text": p["text"][:1200]} for p in image_pages]
 
-    if registry_fn and not stopped():
+    def registry_step():
         emit("Searching the Registrar General's register")
         tried, registry = [], None
         for candidate in [n["name"] for n in profile["legal_names"][:1]] + [company_name, profile.get("trading_name", "")]:
@@ -547,15 +547,25 @@ def run(website, company_name, pages, max_pages=120, use_browser=True, progress=
                 registry = registry_fn(candidate)
                 if registry and registry.get("best") or len(tried) >= 2 or (registry and registry.get("needs_person")):
                     break
-        profile = apply_registry(profile, registry, info)
+        return registry
 
-    network = None
-    if network_fn and not stopped():
+    def network_step():
         emit("Tracing the owner, linked sites and public mentions")
         try:
-            network = network_fn(profile, crawled, company_name, info.get("domain", ""))
+            return network_fn(profile, crawled, company_name, info.get("domain", ""))
         except Exception as error:
-            network = {"error": "The wider trace failed: " + str(error)[:120]}
+            return {"error": "The wider trace failed: " + str(error)[:120]}
+
+    # the register search and the wider trace do not depend on each other: run them side by side
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        f_registry = pool.submit(registry_step) if registry_fn and not stopped() else None
+        f_network = pool.submit(network_step) if network_fn and not stopped() else None
+        registry = f_registry.result() if f_registry else None
+        network = f_network.result() if f_network else None
+    if f_registry:
+        profile = apply_registry(profile, registry, info)
+    if f_network:
         profile["network"] = network
 
     if cogni_review and not stopped():

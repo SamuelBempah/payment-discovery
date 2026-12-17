@@ -47,7 +47,7 @@ def pick_site(company_name, finder=None):
 
 
 def investigate(company_name, website, progress=None, should_stop=None,
-                max_pages=20, use_browser=True, delay=1.0, ai=None, see=None, profiler=None):
+                max_pages=20, use_browser=True, delay=0.4, ai=None, see=None, profiler=None):
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
     shown_name = company_name
@@ -64,6 +64,21 @@ def investigate(company_name, website, progress=None, should_stop=None,
     status = "ok"
     blocked_reason = ""
 
+    def read_all(items, lead, low, high):
+        """Fetch several pages at once (six at a time), yielding (item, page) in order as they finish."""
+        from concurrent.futures import ThreadPoolExecutor
+
+        def one(pair):
+            number, item = pair
+            if stopped():
+                return item, {"ok": False, "error": "Stopped"}
+            time.sleep(delay * (number % 6))
+            return item, get_page(item["url"], use_browser=use_browser)
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            for index, (item, got) in enumerate(pool.map(one, list(enumerate(items))), start=1):
+                step("pages", f"{lead}: {item['text'] or item['url']}", low + int((high - low) * index / max(len(items), 1)))
+                yield item, got
+
     step("site", f"Opening {website}", 4)
     home = get_page(website, use_browser=use_browser)
 
@@ -73,11 +88,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
         best = rank_links(links, max_pages=max_pages)
         step("pages", f"Found {len(links)} links; reading the {len(best)} most promising", 20)
 
-        for index, item in enumerate(best, start=1):
-            label = item["text"] or item["url"]
-            step("pages", f"Reading: {label}", 20 + int(45 * index / max(len(best), 1)))
-            time.sleep(delay)
-            extra = get_page(item["url"], use_browser=use_browser)
+        for item, extra in read_all(best, "Reading", 20, 65):
             if extra["ok"]:
                 pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
             else:
@@ -91,12 +102,8 @@ def investigate(company_name, website, progress=None, should_stop=None,
                 if url not in seen and url not in deeper:
                     deeper[url] = text
         second = rank_links(deeper, max_pages=max(max_pages // 2, 3))
-        for index, item in enumerate(second, start=1):
-            if len(pages) >= max_pages * 2:
-                break
-            step("pages", f"Reading deeper: {item['text'] or item['url']}", 65 + int(4 * index / max(len(second), 1)))
-            time.sleep(delay)
-            extra = get_page(item["url"], use_browser=use_browser)
+        second = second[:max(0, max_pages * 2 - len(pages))]
+        for item, extra in read_all(second, "Reading deeper", 65, 69):
             if extra["ok"]:
                 pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
             else:

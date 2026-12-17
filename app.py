@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import bulk, domaininfo, engine, export, network, profile, prospect, registry, report_docx, storage, tiktok, updater
+from src import bulk, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import cogni, windowstate
@@ -52,6 +52,48 @@ class Api:
     def get_settings(self):
         return load_settings()
 
+    # ---- the remote computer (for networks that block sites) ------------
+    def remote_devices(self):
+        """The computers in the Cogni account, so one (SAM, "cogni server"...) can be chosen to fetch pages."""
+        if not cogni.status()["connected"]:
+            return {"ok": False, "error": "Connect Cogni first (Settings, AI review)."}
+        try:
+            found = remote.devices()
+        except Exception as error:
+            return {"ok": False, "error": str(error)[:160]}
+        saved = load_settings()
+        chosen = saved["remote_device"] or (remote.pick(found) or {}).get("id", "")
+        return {"ok": True, "devices": found, "chosen": chosen}
+
+    def remote_test(self, device_id):
+        started = time.time()
+        relay = remote.Relay(device_id)
+        if not relay.online():
+            return {"ok": False, "error": relay.last_error or "The computer is not available."}
+        got = relay.fetch("https://example.com/")
+        if not got.get("ok"):
+            return {"ok": False, "error": got.get("error", "The page could not be fetched.")}
+        return {"ok": True, "seconds": round(time.time() - started, 1), "title": (re.search(r"<title>(.*?)</title>", got["html"]) or [None, ""])[1]}
+
+    def _settings(self):
+        """Settings for a run, with the remote computer switched on or off to match."""
+        settings = load_settings()
+        relay = None
+        if settings["remote_mode"] != "off" and cogni.status()["connected"]:
+            try:
+                found = remote.devices()
+                chosen = next((d for d in found if d["id"] == settings["remote_device"]), None) or remote.pick(found)
+                if chosen and chosen["online"] and chosen["gui"]:
+                    relay = remote.Relay(chosen["id"], chosen["name"])
+                    cogni.set_device(chosen["name"])
+            except Exception:
+                relay = None
+        if relay is None:
+            cogni.set_device("")
+        fetcher.configure_remote(relay, settings["remote_mode"] if relay else "off")
+        crawl.DEFAULT_WORKERS["n"] = settings["crawl_workers"]
+        return settings
+
     def update_settings(self, values):
         return save_settings(values)
 
@@ -70,7 +112,7 @@ class Api:
         name = (name or "").strip()
         if not name:
             return {"auto": None, "candidates": [], "how": ""}
-        settings = load_settings()
+        settings = self._settings()
         finder = None
         if settings.get("ai_review") and cogni.status()["connected"]:
             finder = lambda n: cogni.find_websites(n, progress=lambda m: self._push("onFind", {"message": m}))  # noqa: E731
@@ -89,7 +131,7 @@ class Api:
         return {"ok": True}
 
     def _run(self, name, url):
-        settings = load_settings()
+        settings = self._settings()
         try:
             result = engine.investigate(
                 name, url,
@@ -235,7 +277,7 @@ class Api:
         return {"ok": True}
 
     def _run_bulk(self, sites, options):
-        settings = load_settings()
+        settings = self._settings()
         use_ai = bool(options.get("cogni")) and self._cogni_ready(settings)
 
         def profile(subject, url, row):
@@ -306,7 +348,7 @@ class Api:
         return {"ok": True, "count": len(entities)}
 
     def _run_prospect(self, entities, options):
-        settings = load_settings()
+        settings = self._settings()
         stop = self._stop.is_set
         see = self._see(settings)
         use_ai = bool(options.get("cogni", True)) and self._cogni_ready(settings)
@@ -398,7 +440,7 @@ class Api:
         return tiktok.DEFAULT_QUERIES
 
     def _run_tiktok(self, options):
-        settings = load_settings()
+        settings = self._settings()
         use_ai = bool(options.get("cogni")) and self._cogni_ready(settings)
         queries = [q for q in str(options.get("queries") or "").splitlines() if q.strip()] or None
 

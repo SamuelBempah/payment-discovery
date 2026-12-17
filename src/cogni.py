@@ -385,9 +385,30 @@ def _event_note(event):
     return ""
 
 
+DEVICE = {"name": ""}  # a computer in the Cogni account (such as "SAM") that Cogni's browser may use for pages it cannot read
+
+
+def set_device(name):
+    DEVICE["name"] = (name or "").strip()
+
+
+def _with_device(prompt):
+    """When a computer is chosen, let Cogni open and read pages on it that read_page cannot reach. Nothing else changes."""
+    name = DEVICE["name"]
+    if not name:
+        return prompt
+    allowed = (f'use ONLY web_search, read_page and, for a page read_page cannot open or returns empty, the browser tool on the computer named "{name}" '
+               "(open and read pages only: never click anything that buys, sends or submits, never log in, never type into forms except a site's search box)")
+    prompt = re.sub(r"(?i)use only web_search and read_page", allowed, prompt)
+    prompt = re.sub(r"(?i)use web_search and read_page only", allowed, prompt)
+    prompt = prompt.replace("Do not use any other tool;", "Do not use any other tool, and never use the computer for anything but opening and reading pages;")
+    return prompt.replace("or use any computer or phone", "or use any other computer or phone").replace("use any computer or phone", "use any other computer or phone")
+
+
 def run_deep_dive(prompt, minutes, progress=None, should_stop=None, home=None, sleep=time.sleep, now=time.time):
     """Start a Cogni research run, follow its steps, return (final_text, visited_urls)."""
     home = home or _home
+    prompt = _with_device(prompt)
     started = home("chat_send", {"messages": [{"role": "user", "content": prompt}], "maxSteps": DEEP_STEPS,
                                  "maxMinutes": minutes, "tz": "UTC"})
     if started.get("fallback") or not started.get("runId"):

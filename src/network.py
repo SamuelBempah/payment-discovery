@@ -303,6 +303,8 @@ def subdomains(domain, get_json=None):
 # ---------------------------------------------------------------- everything together
 def trace(profile, pages, company, domain, progress=None, should_stop=None, search=None, fetch=None, get_json=None, get_raw=None,
           max_people=3, max_social=6):
+    """All the wider checks, run side by side (they are independent), so the trace takes as long as its slowest part."""
+    from concurrent.futures import ThreadPoolExecutor
     from .find_website import run_search
     emit = progress or (lambda message: None)
     stopped = should_stop or (lambda: False)
@@ -312,38 +314,44 @@ def trace(profile, pages, company, domain, progress=None, should_stop=None, sear
         fetch = lambda url: get_page(url, use_browser=False)  # noqa: E731
     out = {"social": [], "people": [], "related": {"hits": [], "sites": []}, "mentions": {"hits": [], "note": ""},
            "history": {}, "subdomains": {}, "trackers": []}
+    name = company or profile.get("trading_name") or domain
 
-    emit("Reading the business's public social pages")
     links = social_links(pages)
     for platform, url in (profile.get("socials") or {}).items():
         if url and url not in [l["url"] for l in links]:
             links.append({"platform": platform, "url": url, "found_on": ""})
-    for link in links[:max_social]:
-        if stopped():
-            return out
-        link.update({k: v for k, v in social_snapshot(link["url"], fetch).items() if k != "url"})
-    out["social"] = links[:20]
-
     items = identifiers(profile, pages)
     out["trackers"] = [{"kind": k, "value": v} for k, v in items if k not in ("phone", "email", "registration number")]
-    emit("Searching for other pages that carry the same phone, email or registration number")
-    if not stopped():
-        out["related"] = identifier_pivot(items[:10], domain, search)
+    emit("Tracing the owner, social pages, linked sites, reviews and old copies of the site")
 
-    for person in profile.get("people", [])[:max_people]:
+    def safe(task, *args):
         if stopped():
-            return out
-        emit(f"Tracing {person['name']} in public pages")
-        out["people"].append({**person_trace(person["name"], company or profile.get("trading_name") or domain, domain, search),
-                              "role": person.get("role", "")})
+            return None
+        try:
+            return task(*args)
+        except Exception:
+            return None
 
-    if not stopped():
-        emit("Looking for public reviews, complaints and news")
-        out["mentions"] = mentions(company or profile.get("trading_name") or domain, domain, search)
-    if not stopped():
-        emit("Reading old copies of the site and its public certificate record")
-        out["history"] = history(domain, profile, get_json, get_raw)
-        out["subdomains"] = subdomains(domain, get_json)
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        f_social = [(link, pool.submit(safe, social_snapshot, link["url"], fetch)) for link in links[:max_social]]
+        f_related = pool.submit(safe, identifier_pivot, items[:10], domain, search)
+        f_people = [(p, pool.submit(safe, person_trace, p["name"], name, domain, search)) for p in profile.get("people", [])[:max_people]]
+        f_mentions = pool.submit(safe, mentions, name, domain, search)
+        f_history = pool.submit(safe, history, domain, profile, get_json, get_raw)
+        f_subs = pool.submit(safe, subdomains, domain, get_json)
+        for link, future in f_social:
+            got = future.result()
+            if got:
+                link.update({k: v for k, v in got.items() if k != "url"})
+        out["social"] = links[:20]
+        out["related"] = f_related.result() or out["related"]
+        for person, future in f_people:
+            got = future.result()
+            if got:
+                out["people"].append({**got, "role": person.get("role", "")})
+        out["mentions"] = f_mentions.result() or out["mentions"]
+        out["history"] = f_history.result() or {}
+        out["subdomains"] = f_subs.result() or {}
     return out
 
 

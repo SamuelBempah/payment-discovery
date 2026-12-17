@@ -519,3 +519,139 @@ def test_prospect_review_checks_quotes():
         cogni.run_deep_dive = orig
     d = out["data"]
     assert out["used"] and d["global_revenue"]["verified"] and not d["accepts_ghana_customers"]["verified"] and not d["ghana_partners"][0]["verified"]
+
+
+# ---- remote computer (SAM / "cogni server"), faster crawling ----
+def test_remote_devices_and_pick():
+    from src import remote
+    home = lambda action, body, timeout=20: {"devices": [{"id": "a", "name": "Laptop", "online": True, "caps": {"gui": True}},
+                                                          {"id": "b", "name": "SAM", "online": True, "caps": {"gui": True}, "agentVersion": "2"}]}
+    found = remote.devices(home)
+    assert remote.pick(found)["id"] == "b" and remote.pick(found, "a")["name"] == "Laptop" and remote.pick(found, "zzz") is None
+
+
+def test_page_from_read_keeps_text_and_full_links_only():
+    from src import remote
+    long_href = "/x" + "y" * 90
+    out = ("PAGE: Acme\nURL: https://acme.com/\n\nTEXT:\nCall +233 24 000 0000\n\nELEMENTS (use the number with click or type):\n"
+           f'[1] link "Contact" -> /contact\n[2] link "Mail" -> mailto:a@acme.com\n[3] link "Cut" -> {long_href}\n[4] button "Go"')
+    final, html, challenge = remote.page_from_read(out, "https://acme.com")
+    assert "+233 24 000 0000" in html and 'href="https://acme.com/contact"' in html and "mailto:a@acme.com" in html and "yyyy" not in html and not challenge
+
+
+def test_relay_runs_a_job_and_reports_failures():
+    from src import remote
+    calls = []
+
+    def home(action, body, timeout=20):
+        calls.append(action)
+        if action == "job_create":
+            return {"id": "j1"}
+        if action == "job_get":
+            return {"status": "running"} if calls.count("job_get") < 2 else {"status": "done", "result": "PAGE: T\nURL: https://x.com/\n\nTEXT:\nhello\n\nELEMENTS (use the number with click or type):\n"}
+        return {}
+    relay = remote.Relay("d", "SAM", home=home, sleep=lambda s: None)
+    got = relay.fetch("https://x.com/")
+    assert got["ok"] and "hello" in got["html"] and got["via"] == "SAM"
+    bad = remote.Relay("d", "SAM", home=lambda a, b, timeout=20: {"id": "j"} if a == "job_create" else {"status": "error", "result": "needs screen permission"}, sleep=lambda s: None)
+    assert not bad.fetch("https://x.com/")["ok"] and "screen" in bad.last_error
+
+
+def test_relay_times_out_and_cancels():
+    from src import remote
+    seen = []
+    clock = iter(range(0, 1000, 20))
+    relay = remote.Relay("d", home=lambda a, b, timeout=20: (seen.append(a) or ({"id": "j"} if a == "job_create" else {"status": "running"})),
+                         sleep=lambda s: None, now=lambda: next(clock), timeout=30)
+    assert relay.fetch("https://x.com/")["error"].endswith("timed out") and "job_cancel" in seen
+
+
+def test_fetcher_falls_back_to_remote_and_then_prefers_it(monkeypatch):
+    from src import fetcher
+    blocked = {"ok": False, "url": "u", "html": "", "error": "Request failed: network is unreachable"}
+    monkeypatch.setattr(fetcher, "fetch_page", lambda url, timeout=15: dict(blocked, url=url))
+    monkeypatch.setattr(fetcher, "can_fetch", lambda url: True)
+
+    class Fake:
+        name = "SAM"
+        calls = 0
+
+        def fetch(self, url):
+            Fake.calls += 1
+            return {"ok": True, "url": url, "html": "<html><body>" + "ok " * 200 + '<a href="/a">a</a></body></html>', "error": ""}
+    fetcher.configure_remote(Fake(), "auto")
+    for n in range(3):
+        assert fetcher.get_page(f"https://x.com/{n}", use_browser=False)["ok"]
+    assert fetcher.REMOTE["prefer"] is True
+    monkeypatch.setattr(fetcher, "fetch_page", lambda url, timeout=15: (_ for _ in ()).throw(AssertionError("direct fetch should be skipped")))
+    assert fetcher.get_page("https://x.com/next", use_browser=False)["ok"]
+    fetcher.configure_remote(None, "off")
+    assert fetcher.REMOTE["relay"] is None
+
+
+def test_fetcher_does_not_use_remote_for_404(monkeypatch):
+    from src import fetcher
+    monkeypatch.setattr(fetcher, "fetch_page", lambda url, timeout=15: {"ok": False, "url": url, "html": "", "error": "HTTP status 404"})
+    monkeypatch.setattr(fetcher, "can_fetch", lambda url: True)
+
+    class Fake:
+        name = "SAM"
+
+        def fetch(self, url):
+            raise AssertionError("a missing page must not go through the remote computer")
+    fetcher.configure_remote(Fake(), "auto")
+    try:
+        assert not fetcher.get_page("https://x.com/missing", use_browser=False)["ok"]
+    finally:
+        fetcher.configure_remote(None, "off")
+
+
+def test_crawl_runs_in_parallel_and_respects_caps(monkeypatch):
+    import threading
+    import time as _time
+    from src import crawl
+    monkeypatch.setattr(crawl, "sitemap_urls", lambda *a, **k: [])
+    active, peak, lock = [0], [0], threading.Lock()
+    links = "".join(f'<a href="/page{i}">Page {i}</a>' for i in range(40))
+
+    def fetch(url):
+        with lock:
+            active[0] += 1
+            peak[0] = max(peak[0], active[0])
+        _time.sleep(0.05)
+        with lock:
+            active[0] -= 1
+        return {"ok": True, "url": url, "html": f"<html><body>{links}<p>{url}</p></body></html>", "error": ""}
+    pages, skipped = crawl.crawl_site("https://acme.com/", max_pages=25, fetch=fetch, workers=8, delay=0.0, max_seconds=30)
+    assert len(pages) == 25 and peak[0] > 2
+
+
+def test_crawl_stops_at_time_cap(monkeypatch):
+    from src import crawl
+    monkeypatch.setattr(crawl, "sitemap_urls", lambda *a, **k: [])
+    links = "".join(f'<a href="/p{i}">P{i}</a>' for i in range(60))
+    import time as _time
+    pages, _ = crawl.crawl_site("https://acme.com/", max_pages=500, fetch=lambda u: (_time.sleep(0.05), {"ok": True, "url": u, "html": f"<body>{links}</body>", "error": ""})[1],
+                                workers=2, delay=0.0, max_seconds=0.5)
+    assert 1 <= len(pages) < 60
+
+
+def test_cogni_prompt_gets_device_rule_only_when_chosen():
+    from src import cogni
+    cogni.set_device("")
+    prompt = "STRICT RULES: use ONLY web_search and read_page. Never use any computer or phone."
+    assert cogni._with_device(prompt) == prompt
+    cogni.set_device("SAM")
+    try:
+        out = cogni._with_device(prompt)
+        assert 'computer named "SAM"' in out and "never click anything that buys" in out
+    finally:
+        cogni.set_device("")
+
+
+def test_settings_remote_and_speed_are_cleaned(tmp_path, monkeypatch):
+    monkeypatch.setenv("TILLSCOUT_HOME", str(tmp_path))
+    from src import settings
+    out = settings.save_settings({"crawl_workers": 99, "remote_mode": "nonsense", "remote_device": "abc", "remote_name": "SAM"})
+    assert out["crawl_workers"] == 16 and out["remote_mode"] == "auto" and out["remote_device"] == "abc"
+    assert settings.save_settings({"remote_mode": "always", "crawl_workers": 0})["crawl_workers"] == 1
