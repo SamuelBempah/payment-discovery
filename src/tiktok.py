@@ -151,6 +151,14 @@ PROFILE_INSTRUCTION = (
     "(MoMo, cash on delivery, bank transfer, cards). Do not guess anything that is not visible.")
 
 
+LOGIN_WALL = re.compile(r"log in to (search|tiktok|follow|continue)|use qr code|use phone or email|continue with (facebook|google|apple)|sign up for tiktok|verify to continue|drag the slider|captcha|security check", re.IGNORECASE)
+
+
+def login_wall(text):
+    """True when TikTok is showing its login pop-up or a security check instead of results."""
+    return bool(LOGIN_WALL.search(str(text or "")))
+
+
 def _needs_person(text):
     low = (text or "").lower()
     return any(w in low for w in CHECK_WORDS)
@@ -453,16 +461,16 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
         say(f"Searching TikTok through {outcome['via']}: {query}", int(25 * (number - 1) / max(len(queries), 1)))
         try:
             outputs = relay.browse("https://www.tiktok.com/search/video?q=" + quote(query), scrolls=scrolls, wait={
-                "needed": lambda outs: any(_needs_person(o) or "log in" in str(o).lower() for o in outs),
-                "ready": lambda outs: bool(anchors_from_reads(outs)),
+                "needed": lambda outs: any(login_wall(o) or _needs_person(o) for o in outs),
+                "ready": lambda outs: bool(anchors_from_reads(outs)) and not any(login_wall(o) for o in outs),
                 "minutes": 5, "stopped": stopped,
                 "notify": lambda: say(f"TikTok wants you to log in or pass a check. Do it in the browser window on {outcome['via']}; TillScout waits up to 5 minutes and carries on by itself. The sign-in is kept for next time.", 5)})
         except Exception as error:
             notes.append(f"{outcome['via']} could not open the TikTok search for '{query}': {str(error)[:100]}")
             continue
-        anchors = anchors_from_reads(outputs)
+        anchors = [] if any(login_wall(o) for o in outputs) else anchors_from_reads(outputs)
         if not anchors:
-            if any(_needs_person(o) for o in outputs):
+            if any(login_wall(o) or _needs_person(o) for o in outputs):
                 notes.append(f"TikTok showed a security check or login on {outcome['via']} for '{query}'. Complete it once in that computer's browser (Cogni, Your devices, watch the browser), then run this again.")
             else:
                 notes.append(f"TikTok showed no results for '{query}' on {outcome['via']}.")

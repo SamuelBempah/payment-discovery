@@ -735,3 +735,8 @@ def test_browse_waits_for_a_person_to_log_in():
         "needed": lambda outs: "log in" in outs[0].lower(), "ready": lambda outs: bool(tiktok.anchors_from_reads(outs)),
         "minutes": 5, "notify": lambda: told.append(1)})
     assert told and "/@kofi.shop" in out[0] and log.count("read") == 2
+
+
+def test_login_wall_is_recognised():
+    assert tiktok.login_wall("Log in to search for popular content\nUse QR code\nContinue with Google")
+    assert not tiktok.login_wall("kumasi shop  Videos  Top")
