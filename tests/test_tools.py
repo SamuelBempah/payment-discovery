@@ -761,3 +761,10 @@ def test_browse_notices_a_login_pop_up_that_appears_late():
         "ready": lambda outs: bool(tiktok.anchors_from_reads(outs)) and not any(tiktok.login_wall(o) for o in outs),
         "settle": 4, "minutes": 5, "notify": lambda: told.append(1)})
     assert told and "/@kofi.shop" in out[0]
+
+
+def test_swap_script_resets_pyinstaller_state_before_relaunch():
+    from src import updater
+    script = updater.build_swap_script("C:\\t\\new.exe", "C:\\Apps\\TillScout.exe")
+    assert "set PYINSTALLER_RESET_ENVIRONMENT=1" in script and "set _MEIPASS2=" in script
+    assert script.index("PYINSTALLER_RESET_ENVIRONMENT") < script.index("start ")

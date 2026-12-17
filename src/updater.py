@@ -134,7 +134,7 @@ def download_update(info, progress=None, dest_dir=None):
                     out.write(chunk)
                     percent = int(received * 100 / total) if total else 0
                     now = time.monotonic()
-                    if percent != last_percent and now - last_emit > 0.15:
+                    if percent != last_percent and now - last_emit > 0.4:
                         last_percent, last_emit = percent, now
                         emit({"stage": "download", "percent": percent,
                               "message": f"Downloading {received // 1048576} of {max(total // 1048576, 1)} MB"})
@@ -170,8 +170,15 @@ def build_swap_script(new_path, target_path, relaunch=True):
             raise UpdateError("This folder name has characters the updater cannot handle.")
     lines = [
         "@echo off",
+        # the new program must not inherit this one's PyInstaller state, or it looks for an unpacked folder that is about to be deleted
+        "set PYINSTALLER_RESET_ENVIRONMENT=1",
+        "set _MEIPASS2=",
+        "set _PYI_APPLICATION_HOME_DIR=",
+        "set _PYI_ARCHIVE_FILE=",
+        "set _PYI_PARENT_PROCESS_LEVEL=",
+        "set _PYI_SPLASH_IPC=",
         "set tries=0",
-        "ping 127.0.0.1 -n 3 >nul",
+        "ping 127.0.0.1 -n 6 >nul",
         ":retry",
         f'move /Y "{new_path}" "{target_path}" >nul 2>&1',
         "if not errorlevel 1 goto done",
@@ -198,6 +205,8 @@ def apply_update(new_path):
     with open(script, "w", newline="") as handle:
         handle.write(build_swap_script(new_path, target))
     detached, no_window = 0x00000008, 0x08000000
-    subprocess.Popen(["cmd.exe", "/c", script], creationflags=detached | no_window,
+    env = {k: v for k, v in os.environ.items() if not (k.startswith("_PYI") or k == "_MEIPASS2")}
+    env["PYINSTALLER_RESET_ENVIRONMENT"] = "1"
+    subprocess.Popen(["cmd.exe", "/c", script], creationflags=detached | no_window, env=env,
                      close_fds=True, stdin=subprocess.DEVNULL,
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
