@@ -336,7 +336,7 @@ window.Tools = (() => {
       $("#bulk-go").disabled = false;
     });
     $("#bulk-go").addEventListener("click", async () => {
-      const out = await api().bulk_start({ payments: $("#bulk-payments").checked, cogni: $("#bulk-cogni").checked, title: picked ? picked.file : "Website list" });
+      const out = await api().bulk_start({ payments: $("#bulk-payments").checked, title: picked ? picked.file : "Website list" });
       if (!out.ok) { toast(out.error); return; }
       $("#bulk-title").textContent = picked.count + " websites";
       $("#bulk-live").replaceChildren();
@@ -346,7 +346,7 @@ window.Tools = (() => {
     });
     $("#bulk-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
     $("#tt-go").addEventListener("click", async () => {
-      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), cogni: $("#tt-cogni").checked, show_window: $("#tt-show").checked });
+      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), show_window: $("#tt-show").checked });
       if (!out.ok) { toast(out.error); return; }
       $("#tt-live").replaceChildren();
       $("#tt-bar").style.transform = "scaleX(0.02)";

@@ -224,7 +224,7 @@ function log(message) {
   box.scrollTop = box.scrollHeight;
 }
 
-const ORDER = ["site", "pages", "search", "score", "ai", "profile"];
+const ORDER = ["site", "pages", "search", "score", "profile"];
 let latestProgress = null;
 let queuedLogs = [];
 let frameQueued = false;
@@ -391,7 +391,7 @@ function renderResult(result) {
 
   if (result.channel_source && result.channel_source !== "methods" && (result.channel_basis || []).length) {
     root.append(h("div", { class: "card" },
-      h("h3", {}, "Why " + result.channel, h("span", { class: "ai-tag mono", text: result.channel_source === "cogni" ? "COGNI" : "INFERRED" })),
+      h("h3", {}, "Why " + result.channel, h("span", { class: "ai-tag mono", text: "INFERRED" })),
       h("p", { class: "muted", text: "The site states no payment method, so this is a low-confidence reading of how the business describes itself, not a confirmed payment method." }),
       result.channel_basis.map((b) => h("div", {}, h("b", { text: b.cue }), h("span", { class: "mono muted", text: b.quote ? "  “" + b.quote + "”" : "" })))));
   }
@@ -426,21 +426,7 @@ function renderResult(result) {
       result.providers.map((row) => providerBlock(row, result.provider_evidence || []))));
   }
 
-  if (result.ai && (result.ai.used || result.ai.error)) {
-    const ai = result.ai;
-    root.append(h("div", { class: "card ai-card" },
-      h("h3", {}, "AI review", h("span", { class: "ai-tag mono", text: (ai.provider || "AI").toUpperCase() })),
-      ai.used
-        ? h("p", { class: "muted", text: (ai.added_methods + ai.added_providers
-            ? "Cogni's " + (ai.mode === "quick" ? "quick review" : "deep dive (" + (ai.visited || 0) + " pages read)") + " found " + ai.added_methods + " more method(s) and " + ai.added_providers + " more provider(s). Each cites a page; those TillScout could re-open and check are confirmed, the rest are marked unconfirmed."
-            : "Cogni read " + (ai.visited || 0) + " page(s) and found no payment method stated on the site.") + (ai.note ? " " + ai.note : "") })
-        : h("p", { class: "muted", text: "The " + (ai.provider || "AI") + " review did not finish: " + ai.error }),
-      ai.answer ? h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni reported (" + (ai.reported || 0) + " findings)" }),
-        h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: ai.answer })) : null,
-      (ai.unverified || []).length ? h("div", { class: "ai-sug" },
-        h("div", { class: "muted", text: "Unverified suggestions (not counted, because the quote could not be found on a page):" }),
-        ai.unverified.map((u) => h("div", {}, h("b", { text: u.name }), h("span", { class: "mono", text: u.quote ? "  “" + u.quote + "”" : "" })))) : null));
-  }
+  appendReading(root, result);
 
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Everything checked" }),
     h("span", { text: result.sources.length + " addresses" })));
@@ -545,8 +531,6 @@ async function loadSettings() {
   $("#set-pages-val").textContent = settings.max_pages;
   $("#set-browser").checked = settings.use_browser;
   $("#set-autoupdate").checked = settings.auto_update;
-  $("#set-ai").checked = settings.ai_review !== false;
-  $("#set-ai-images").checked = settings.ai_images !== false;
   $("#set-deep-trace").checked = settings.deep_trace !== false;
   $("#set-workers").value = settings.crawl_workers || 8;
   $("#set-workers-val").textContent = settings.crawl_workers || 8;
@@ -556,11 +540,6 @@ async function loadSettings() {
   $("#set-crawl-pages-val").textContent = settings.crawl_pages || 120;
   $("#set-crawl-min").value = settings.crawl_minutes || 7;
   $("#set-crawl-min-val").textContent = (settings.crawl_minutes || 7) + " min";
-  $("#set-ai-provider").value = settings.ai_provider || "auto";
-  $("#set-gem-model").value = settings.gemini_model || "";
-  $("#set-gem-fast").value = settings.gemini_fast_model || "";
-  $("#set-ai-min").value = settings.ai_minutes || 8;
-  $("#set-ai-min-val").textContent = (settings.ai_minutes || 8) + " min";
   refreshAi();
   $("#set-dir").textContent = info.data_dir;
   if (!$("#upd-status").textContent) setUpdateStatus("Running v" + info.version + ".");
@@ -568,7 +547,6 @@ async function loadSettings() {
 
 function queueSave() {
   $("#set-pages-val").textContent = $("#set-pages").value;
-  $("#set-ai-min-val").textContent = $("#set-ai-min").value + " min";
   $("#set-crawl-pages-val").textContent = $("#set-crawl-pages").value;
   $("#set-workers-val").textContent = $("#set-workers").value;
   $("#set-crawl-min-val").textContent = $("#set-crawl-min").value + " min";
@@ -579,8 +557,6 @@ function queueSave() {
       max_pages: Number($("#set-pages").value),
       use_browser: $("#set-browser").checked,
       auto_update: $("#set-autoupdate").checked,
-      ai_review: $("#set-ai").checked,
-      ai_images: $("#set-ai-images").checked,
       deep_trace: $("#set-deep-trace").checked,
       crawl_workers: Number($("#set-workers").value),
       remote_mode: $("#set-remote-mode").value,
@@ -588,38 +564,50 @@ function queueSave() {
       remote_name: $("#set-remote-device").selectedOptions[0] ? $("#set-remote-device").selectedOptions[0].dataset.name || "" : "",
       crawl_pages: Number($("#set-crawl-pages").value),
       crawl_minutes: Number($("#set-crawl-min").value),
-      ai_minutes: Number($("#set-ai-min").value),
-      ai_provider: $("#set-ai-provider").value,
-      gemini_model: $("#set-gem-model").value,
-      gemini_fast_model: $("#set-gem-fast").value,
     });
     showSaveStatus("saved");
     refreshAi();
   }, 350);
 }
 
-/* ---------- Cogni AI review ---------- */
-async function refreshAi() {
-  const [state, settings] = await Promise.all([api().cogni_status(), api().get_settings()]);
-  const on = state.connected && settings.ai_review !== false;
-  $("#step-ai").hidden = !on;
-  $("#ai-form").hidden = !!state.cogni_connected;
-  $("#ai-disconnect").hidden = !state.cogni_connected;
-  $("#ai-status").textContent = state.cogni_connected
-    ? "Connected as " + state.cogni_email + (settings.ai_review === false ? " (switched off)." : ".")
-    : "Not connected. Sign in with your Dwenlite Cogni email and password (not saved; only a protected sign-in token is).";
-  $("#gem-form").hidden = !!state.gemini_connected;
-  $("#gem-forget").hidden = !state.gemini_connected;
-  $("#gem-status").textContent = state.gemini_connected
-    ? (state.provider === "gemini" ? "In use: " : "Saved: ") + (state.provider === "gemini" ? state.email : "a Gemini key") + (state.provider === "gemini" ? ". Requests today: " + (state.requests || 0) + " (" + (state.cached || 0) + " answered from memory). Models: " + (state.research_model || "auto") + " for research, " + (state.fast_model || "auto") + " for quick jobs." : ". Cogni is selected.")
-    : "No key saved. Cogni is used if it is connected.";
+/* ---------- what the page reader looked at ---------- */
+const HOW_LABEL = { wording: "wording", "structured data": "structured data", logo: "payment logo", checkout: "checkout markup", number: "published details" };
+function appendReading(root, result) {
+  const cov = result.coverage || {};
+  const com = result.commerce || {};
+  const kids = [];
+  const fact = (k, v) => (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) ? null : h("div", { class: "fact" }, h("dt", { text: k }), h("dd", { text: Array.isArray(v) ? v.join(", ") : String(v) }));
+  const howCount = {};
+  (result.evidence || []).forEach((e) => { const k = HOW_LABEL[e.how] || e.how || "wording"; howCount[k] = (howCount[k] || 0) + 1; });
+  kids.push(h("p", { class: "muted", text: "Read " + (cov.pages || 0) + " page(s): " + (cov.images || 0) + " image(s), " + (cov.scripts || 0) + " script(s), " + (cov.forms || 0) + " form(s) and " + (cov.structured || 0) + " structured data block(s)." + (cov.documents_read ? " " + cov.documents_read + " PDF(s) read." : "") + (cov.skipped ? " " + cov.skipped + " page(s) could not be opened." : "") }));
+  if ((cov.js_only || []).length) kids.push(h("p", { class: "muted", text: "These pages draw themselves with JavaScript and gave almost no text, so payment details may be hidden from a plain read: " + cov.js_only.slice(0, 3).join(", ") }));
+  const hows = Object.keys(howCount);
+  if (hows.length) kids.push(h("p", { class: "muted", text: "Evidence came from: " + hows.map((k) => howCount[k] + " " + k).join(", ") + "." }));
+  kids.push(h("dl", { class: "facts" },
+    fact("Shop platform", com.platform), fact("Ways to buy online", (com.online || []).map((x) => x.what)),
+    fact("Order by", (com.channels || []).map((x) => x.what)), fact("Physical signs", (com.physical || []).map((x) => x.what)),
+    fact("Delivery", com.delivery ? "Mentioned" : ""), fact("Prices seen", com.prices ? com.prices + " (" + (com.currencies || []).join(", ") + ")" : ""),
+    fact("Address clues", com.address), fact("Opening hours", com.hours ? "Mentioned" : ""), fact("Map embedded", com.map ? "Yes" : ""),
+    fact("Linked documents", (com.documents || []).map((d) => d.text || d.url))));
+  if ((result.ignored || []).length) kids.push(h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: (result.ignored.length) + " mention(s) were left out on purpose" }),
+    result.ignored.map((i) => h("div", { class: "quote" }, i.term + ": " + i.why + ". ", "“" + i.quote + "”"))));
+  root.append(h("div", { class: "card ai-card" }, h("h3", {}, "What TillScout read", h("span", { class: "ai-tag mono", text: "RULES, NO AI" })), kids));
 }
 
+/* ---------- Dwenlite account ---------- */
+async function refreshAi() {
+  const state = await api().account_status();
+  $("#ai-form").hidden = !!state.connected;
+  $("#ai-disconnect").hidden = !state.connected;
+  $("#ai-status").textContent = state.connected
+    ? "Signed in as " + state.email + "."
+    : "Not signed in. Your password is not saved; only a protected sign-in token is.";
+}
 async function connectAi(button) {
-  const outcome = await withBusy(button, "Connecting…", () => api().cogni_connect($("#ai-email").value, $("#ai-pass").value));
+  const outcome = await withBusy(button, "Signing in…", () => api().account_connect($("#ai-email").value, $("#ai-pass").value));
   $("#ai-pass").value = "";
-  if (!outcome.ok) { toast(outcome.error || "Could not connect."); return; }
-  toast("Cogni is connected.");
+  if (!outcome.ok) { toast(outcome.error || "Could not sign in."); return; }
+  toast("Signed in.");
   refreshAi();
 }
 
@@ -714,8 +702,6 @@ function wire() {
   $("#set-pages").addEventListener("input", queueSave);
   $("#set-browser").addEventListener("change", queueSave);
   $("#set-autoupdate").addEventListener("change", queueSave);
-  $("#set-ai").addEventListener("change", queueSave);
-  $("#set-ai-images").addEventListener("change", queueSave);
   $("#set-deep-trace").addEventListener("change", queueSave);
   $("#set-workers").addEventListener("input", queueSave);
   $("#set-remote-mode").addEventListener("change", queueSave);
@@ -730,18 +716,8 @@ function wire() {
   $("#set-crawl-pages").addEventListener("input", queueSave);
   $("#set-crawl-min").addEventListener("input", queueSave);
   $("#set-registry").addEventListener("click", () => api().open_registry_config());
-  $("#set-ai-min").addEventListener("input", queueSave);
   $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
-  $("#gem-save").addEventListener("click", async (e) => {
-    const out = await withBusy(e.currentTarget, "Checking…", () => api().gemini_connect($("#gem-key").value));
-    $("#gem-key").value = "";
-    if (!out.ok) { toast(out.error || "Could not save the key."); return; }
-    toast("Gemini is ready (" + (out.models || []).length + " models available).");
-    refreshAi();
-  });
-  $("#gem-forget").addEventListener("click", async () => { await api().gemini_forget(); refreshAi(); });
-  ["#set-ai-provider", "#set-gem-model", "#set-gem-fast"].forEach((id) => $(id).addEventListener("change", queueSave));
-  $("#ai-disconnect").addEventListener("click", async () => { await api().cogni_disconnect(); refreshAi(); });
+  $("#ai-disconnect").addEventListener("click", async () => { await api().account_disconnect(); refreshAi(); });
   refreshAi();
   $("#uc-go").addEventListener("click", installUpdate);
   $("#uc-later").addEventListener("click", () => { $("#update-card").hidden = true; });
@@ -778,5 +754,5 @@ async function refreshDevices(selected) {
     return opt;
   }));
   box.value = selected || out.chosen || "";
-  note.textContent = out.devices.length ? "" : "No computers are registered in your Cogni account yet.";
+  note.textContent = out.devices.length ? "" : "No computers are registered in your Dwenlite account yet.";
 }

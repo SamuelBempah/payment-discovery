@@ -1,15 +1,29 @@
 import time
 from datetime import datetime, timezone
 
+from urllib.parse import urljoin
+
 import tldextract
 
-from . import cogni
-from .discover import find_links, rank_links
-from .extract import find_payment_terms, load_keywords
+from . import signals
+from .discover import common_urls, find_links, rank_links, sitemap_links
+from .extract import load_keywords
 from .fetcher import get_page
 from .providers import find_provider_signals, load_providers, summarise_providers
 from .find_website import confident_match, rank_candidates, search_payment_snippets, search_websites, tidy_name
 from .score import classify_channel, infer_channel, summarise
+
+
+SHOP_PLATFORMS = {"WooCommerce", "Shopify", "Magento", "OpenCart", "PrestaShop", "BigCommerce", "Wix Stores", "Squarespace Commerce", "Ecwid"}
+
+
+def _fetch_bytes(url):
+    try:
+        import httpx
+        got = httpx.get(url, timeout=15, follow_redirects=True, headers={"User-Agent": "Mozilla/5.0 TillScout"})
+        return got.content if got.status_code == 200 else None
+    except Exception:
+        return None
 
 
 class Stopped(Exception):
@@ -24,10 +38,9 @@ def find_candidates(company_name, limit=5):
     return rank_candidates(company_name, search_websites(company_name))[:limit]
 
 
-def pick_site(company_name, finder=None):
+def pick_site(company_name):
     """Find the official website without asking. Returns {"auto": candidate or None, "candidates": [...], "how": ...}.
-    A search result is picked automatically only when it clearly is this company; otherwise Cogni (if connected)
-    researches it; if that finds nothing the officer gets the short list to confirm."""
+    A search result is picked automatically only when it clearly is this company; otherwise the officer gets the short list to confirm."""
     name = tidy_name(company_name)
     try:
         local = find_candidates(company_name)
@@ -36,18 +49,11 @@ def pick_site(company_name, finder=None):
     for candidate in local:
         if confident_match(name, candidate):
             return {"auto": candidate, "candidates": local, "how": "search"}
-    if finder:
-        try:
-            found = finder(name)
-        except Exception:
-            found = []
-        if found:
-            return {"auto": found[0], "candidates": found + [c for c in local if c["domain"] not in {f["domain"] for f in found}], "how": "cogni"}
     return {"auto": None, "candidates": local, "how": ""}
 
 
 def investigate(company_name, website, progress=None, should_stop=None,
-                max_pages=20, use_browser=True, delay=0.4, ai=None, see=None, profiler=None):
+                max_pages=20, use_browser=True, delay=0.4, profiler=None):
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
     shown_name = company_name
@@ -108,6 +114,19 @@ def investigate(company_name, website, progress=None, should_stop=None,
                 pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
             else:
                 skipped.append({"url": item["url"], "error": extra["error"]})
+        # payment pages are often not linked from the home page: read the sitemap and try the usual addresses
+        known = {p["url"] for p in pages} | {s["url"] for s in skipped}
+        hidden = {}
+        sitemap = get_page(urljoin(home["url"], "/sitemap.xml"), use_browser=False)
+        if sitemap["ok"]:
+            hidden.update(sitemap_links(sitemap["html"], home["url"]))
+        for url, text in common_urls(home["url"]).items():
+            hidden.setdefault(url, text)
+        hidden = {u: t for u, t in hidden.items() if u not in known and u.rstrip("/") not in {k.rstrip("/") for k in known}}
+        third = rank_links(hidden, max_pages=max(max_pages // 2, 4))
+        for item, extra in read_all(third, "Trying", 69, 72):
+            if extra["ok"] and len(extra["html"]) > 200:
+                pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
     else:
         status = "blocked"
         blocked_reason = home["error"]
@@ -116,84 +135,41 @@ def investigate(company_name, website, progress=None, should_stop=None,
     step("search", "Searching public sources for payment information", 72)
     pages.extend(search_payment_snippets(company_name, company_domain))
 
-    if see and status == "ok":
-        # pictures: payment logos and badges, and wording drawn as images, are invisible to text matching
-        from . import vision
-        targets = [home["url"]] + [p["url"] for p in pages[1:] if any(w in p["url"].lower() for w in ("pay", "checkout", "delivery", "faq", "how"))][:1]
-        for number, target in enumerate(targets, start=1):
-            if stopped():
-                raise Stopped()
-            step("pages", f"Cogni is reading screenshots of {target}", 80 + number * 3)
-            text, _error = vision.read_page_images(target, see)
-            if text:
-                pages.append({"url": target + "#screenshot", "html": vision.as_page(text), "source": "company website"})
-
-    step("score", "Matching payment terms and scoring the evidence", 90)
+    step("score", "Reading page code, logos, structured data, checkout markup and wording", 88)
     keywords = load_keywords()
-    evidence = []
-    for checked in pages:
-        for found in find_payment_terms(checked["html"], checked["url"], keywords):
-            found["source"] = checked["source"]
-            evidence.append(found)
-
     providers = load_providers()
+    analysis = signals.analyse(pages, keywords)
+    extra_docs = []
+    if status == "ok" and analysis["commerce"]["documents"] and not stopped():
+        step("score", "Reading linked price lists and order forms (PDF)", 91)
+        extra_docs = signals.read_documents(analysis["commerce"], home["url"], _fetch_bytes)
+        if extra_docs:
+            pages.extend(extra_docs)
+            more = signals.analyse(extra_docs, keywords)
+            analysis["evidence"].extend(more["evidence"])
+            analysis["provider_signals"].extend(more["provider_signals"])
+    evidence = analysis["evidence"]
+
     provider_evidence = []
     for checked in pages:
-        provider_evidence.extend(find_provider_signals(
-            checked["html"], checked["url"], checked["source"], providers))
+        provider_evidence.extend(find_provider_signals(checked["html"], checked["url"], checked["source"], providers))
+    provider_evidence.extend(analysis["provider_signals"])
     provider_rows = summarise_providers(provider_evidence, providers, company_domain)
-
-    ai_result = {"used": False, "error": "", "note": "", "unverified": [], "added_methods": 0, "added_providers": 0, "channel": ""}
-    if ai:
-        step("ai", "Cogni is researching this organisation (deep dive)", 92)
-        quiet = [92]
-
-        def ai_progress(message):
-            quiet[0] = min(95, quiet[0] + 1)
-            emit({"stage": "ai", "message": message, "percent": quiet[0]})
-
-        found = sorted({e["term"] for e in evidence} | {r["provider"] for r in provider_rows})
-        summary = ("payment wording found: " + ", ".join(found)) if found else (
-            "nothing readable about payment" + (" (the website blocked access)" if status == "blocked" else ""))
-        review = ai(company_name, website, pages, list(keywords), company_domain,
-                    progress=ai_progress, should_stop=stopped, found_summary=summary)
-        if stopped():
-            raise Stopped()
-        for extra in review.get("extra_pages", []):
-            if extra["url"] not in {p["url"] for p in pages}:
-                pages.append(extra)
-        for url in review.get("visited", []):
-            if url not in {p["url"] for p in pages}:
-                pages.append({"url": url, "html": "", "source": "visited by Cogni"})
-        known = {(e["category"], e["term"], e["page"]) for e in evidence}
-        for extra in review["evidence"]:
-            if (extra["category"], extra["term"], extra["page"]) not in known:
-                known.add((extra["category"], extra["term"], extra["page"]))
-                evidence.append(extra)
-                ai_result["added_methods"] += 1
-        seen_signals = {(e["provider"], e["page"]) for e in provider_evidence}
-        for signal in review["provider_signals"]:
-            if (signal["provider"], signal["page"]) not in seen_signals:
-                seen_signals.add((signal["provider"], signal["page"]))
-                provider_evidence.append(signal)
-                ai_result["added_providers"] += 1
-        provider_rows = summarise_providers(provider_evidence, providers, company_domain)
-        ai_result.update(used=review["used"], error=review["error"], note=review["note"],
-                         unverified=review["unverified"], mode=review.get("mode", "deep"),
-                         answer=review.get("answer", ""), reported=review.get("reported", 0),
-                         visited=len(review.get("visited", [])),
-                         channel=review.get("channel", ""), provider=review.get("provider", ""))
+    coverage = dict(analysis["coverage"], documents_read=len(extra_docs), skipped=len(skipped))
 
     rows = summarise(evidence, company_domain)
     channel, channel_source, channel_basis = classify_channel(rows), "methods", []
+    commerce = analysis["commerce"]
     if channel == "Undetermined":
-        said = (ai_result.get("channel") or "").strip().capitalize()
-        if said in ("Online", "Physical", "Both"):
-            channel, channel_source = said, "cogni"
-            channel_basis = [{"cue": "Cogni", "page": website, "quote": ai_result.get("note", "")}]
-        else:
-            channel, channel_basis = infer_channel(pages)
-            channel_source = "inferred" if channel != "Undetermined" else "methods"
+        guess, basis = infer_channel(pages)
+        basis = list(basis)
+        online = guess in ("Online", "Both") or bool(commerce["online"] or commerce["channels"] or commerce["platform"] in SHOP_PLATFORMS)
+        physical = guess in ("Physical", "Both") or bool(commerce["physical"] or commerce["address"])
+        for item in commerce["online"] + commerce["channels"] + commerce["physical"]:
+            basis.append({"cue": item["what"], "page": item["page"], "quote": item["quote"]})
+        if online or physical:
+            channel = "Both" if online and physical else "Online" if online else "Physical"
+            channel_source, channel_basis = "inferred", basis[:8]
     business = None
     if profiler:
         step("profile", "Building the business profile: owner, locations, contacts, residency", 96)
@@ -222,13 +198,15 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "status": status,
         "blocked_reason": blocked_reason,
         "channel": channel,
-        "channel_label": channel + (" (inferred)" if channel_source == "inferred" else " (per Cogni)" if channel_source == "cogni" else ""),
+        "channel_label": channel + (" (inferred)" if channel_source == "inferred" else ""),
         "channel_source": channel_source,
         "channel_basis": channel_basis,
         "methods": rows,
         "evidence": evidence,
         "providers": provider_rows,
-        "ai": ai_result,
+        "commerce": commerce,
+        "coverage": coverage,
+        "ignored": analysis["ignored"],
         "business": business,
         "provider_evidence": provider_evidence,
         "sources": sources,

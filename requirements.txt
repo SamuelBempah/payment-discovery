@@ -10,3 +10,4 @@ openpyxl
 pytest
 dnspython
 python-docx
+pypdf

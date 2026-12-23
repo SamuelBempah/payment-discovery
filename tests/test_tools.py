@@ -80,11 +80,10 @@ def test_run_bulk_collects_rows_and_runs_extras(tmp_path):
     sites = [{"name": "A", "input": "a.com", "domain": "a.com", "rows": 1}, {"name": "B", "input": "b.com", "domain": "b.com", "rows": 1}]
     fake = lambda text, progress=None, wayback=True, use_browser=True, **kw: {"domain": text, "resolves": text != "b.com", "flags": []}  # noqa: E731
     events = []
-    batch = bulk.run_bulk(sites, {"payments": True, "cogni": True}, progress=events.append, lookup=fake,
-                          investigate=lambda n, u: {"channel": "Online", "methods": [{"term": "Visa"}], "providers": []},
-                          profile=lambda s, u, row: {"used": True, "profile": {"business_name": s}})
+    batch = bulk.run_bulk(sites, {"payments": True}, progress=events.append, lookup=fake,
+                          investigate=lambda n, u: {"channel": "Online", "methods": [{"term": "Visa"}], "providers": []})
     assert batch["count"] == 2
-    assert batch["rows"][0]["payments"]["methods"] == ["Visa"] and batch["rows"][0]["profile"]["profile"]["business_name"] == "A"
+    assert batch["rows"][0]["payments"]["methods"] == ["Visa"]
     assert batch["rows"][1]["payments"] is None  # unreachable site is not crawled
     assert events[-1]["percent"] == 100 or events[-1]["percent"] >= 99
 
@@ -128,20 +127,6 @@ def test_batches_and_export(tmp_path, monkeypatch):
     assert "@kofi" in open(tmp_path / "t.csv", encoding="utf-8-sig").read()
     storage.delete_batch(batch_id)
     assert storage.get_batch(batch_id) is None
-
-
-def test_profile_review_checks_quotes_itself():
-    from src import cogni
-    answer = json.dumps({"business_name": "Kofi Shop", "location": "Accra", "phones": ["0244123456"],
-                         "socials": [{"platform": "Instagram", "url": "https://instagram.com/kofi"}],
-                         "evidence": [{"claim": "Based in Accra", "quote": "We are located at East Legon Accra", "page": "https://kofi.com.gh/about"},
-                                      {"claim": "Invented", "quote": "Completely made up sentence here", "page": "https://kofi.com.gh/about"}]})
-    home = lambda action, body: ({"runId": "r"} if action == "chat_send" else  # noqa: E731
-                                 {"status": "done", "eventCount": 1, "events": [{"n": 1, "type": "done", "text": answer}]})
-    fetch = lambda url: {"ok": True, "html": "<p>We are located at East Legon Accra. Open daily.</p>", "url": url}  # noqa: E731
-    out = cogni.profile_review("Kofi", "x", minutes=1, home=home, fetch=fetch, sleep=lambda s: None)
-    assert out["used"] and out["profile"]["business_name"] == "Kofi Shop"
-    assert [e["claim"] for e in out["evidence"]] == ["Based in Accra"] and [e["claim"] for e in out["unconfirmed"]] == ["Invented"]
 
 
 def test_certificate_date_format_is_read():
@@ -188,28 +173,6 @@ def test_bot_check_pages_are_recognised_not_mistaken_for_empty_sites():
     assert any("bot check" in f for f in domaininfo.flags_for(info))
 
 
-def test_picture_reading_fills_in_what_text_missed():
-    from src import vision
-    html = "<html><head><title>x</title></head><body><div id=app></div></body></html>"
-    seen = []
-    vision.screenshots = lambda url, slices=2, timeout=40: ([b"jpeg-bytes"], "")  # no browser in the test
-    see = lambda image, instruction: (seen.append(instruction) or  # noqa: E731
-                                      "Kofi Ltd. Call 024 412 3456. Business Registration No: CS123456789. We accept Visa and MTN MoMo.")
-    text, error = vision.read_page_images("https://kofi.com.gh/", see)
-    assert not error and "CS123456789" in text and seen
-    profile = domaininfo.site_profile(vision.as_page(text), "https://kofi.com.gh/")
-    assert profile["phones"] == ["0244123456"] and "CS123456789" in profile["registration_numbers"]
-
-
-def test_image_reader_failure_never_raises():
-    from src import vision
-    vision.screenshots = lambda url, slices=2, timeout=40: ([b"x"], "")
-    def broken(image, instruction):
-        raise RuntimeError("no vision")
-    text, error = vision.read_page_images("https://x.com/", broken)
-    assert text == "" and "no vision" in error
-
-
 HOME = ('<html><head><title>Kofi Stores | Home</title><script type="application/ld+json">{"@type":"LocalBusiness","name":"Kofi Stores",'
         '"legalName":"Kofi Stores Ltd","address":{"streetAddress":"12 Oxford Street","addressLocality":"Osu, Accra","addressCountry":"GH"}}</script></head>'
         '<body><p>Add to cart. Pay with MTN MoMo. GH₵ 120. We deliver nationwide across Ghana.</p>'
@@ -234,22 +197,6 @@ def test_profile_flags_non_resident_targeting_ghana():
     out = profile.build([{"url": "https://acme.com/", "html": FOREIGN, "kind": "other"}], {"domain": "acme.com"}, "Acme")
     assert out["residency"]["verdict"] == "Non-resident targeting Ghana"
     assert any("registered in" in s["signal"] for s in out["residency"]["non_resident_signals"])
-
-
-def test_profile_run_crawls_reads_pictures_and_merges_cogni(tmp_path):
-    from src import profile
-    seen = {}
-    crawl_fn = lambda site, **kw: ([{"url": site, "html": "<html><body>Welcome</body></html>", "kind": "other"}], [])  # noqa: E731
-    def read_images(url, see, instruction):
-        seen["image"] = url
-        return "Director: Yaw Owusu. Office: 3 Ring Road, Accra. Registered in Ghana.", ""
-    review = lambda known: {"used": True, "profile": {"operator": "Yaw Owusu", "country": "Ghana", "directors": [{"name": "Esi Darko", "role": "Director"}],  # noqa: E731
-                                                       "registered_address": "3 Ring Road, Accra"}, "evidence": [], "unconfirmed": [], "visited": ["x"], "answer": ""}
-    out = profile.run("https://y.com.gh/", "Yaw", [], see=lambda b, i: "x", cogni_review=review, lookup=lambda url: {"domain": "y.com.gh"},
-                      crawl_fn=crawl_fn, read_images=read_images)
-    names = {p["name"] for p in out["people"]}
-    assert {"Yaw Owusu", "Esi Darko"} <= names and seen["image"] == "https://y.com.gh/" and out["image_text"]
-    assert out["residency"]["verdict"].startswith(("Resident", "Likely resident"))
 
 
 def test_business_profile_exports(tmp_path):
@@ -361,32 +308,15 @@ def test_subdomains_from_certificates():
     assert out["first_certificate"] == "2020-03-01"
 
 
-def test_person_review_checks_quotes():
-    from src import cogni
-    answer = ('{"person":"Kofi Mensah","roles":["Director"],"based_in":"Accra","other_businesses":[{"name":"Beta Ltd","role":"Director","country":"Ghana",'
-              '"page":"https://p.com/1","quote":"Kofi Mensah is a director of Beta Limited in Accra"}],"public_profiles":[],'
-              '"interactions":[{"with":"Gamma","kind":"partner","what":"supplies","page":"https://p.com/2","quote":"invented words that are not there at all"}],"note":"x"}')
-    pages = {"https://p.com/1": "<p>Kofi Mensah is a director of Beta Limited in Accra</p>", "https://p.com/2": "<p>Something else entirely</p>"}
-    orig = cogni.run_deep_dive
-    cogni.run_deep_dive = lambda *a, **k: (answer, [])
-    try:
-        out = cogni.person_review("Kofi Mensah", "Director", "Acme", fetch=lambda u: {"ok": True, "html": pages[u]})
-    finally:
-        cogni.run_deep_dive = orig
-    assert out["used"] and out["other_businesses"][0]["verified"] and not out["interactions"][0]["verified"]
-
-
-def test_profile_run_with_trace_and_person(monkeypatch=None):
+def test_profile_run_with_trace(monkeypatch=None):
     from src import profile
     html = '<html><body><p>Contact Kofi Mensah, Managing Director. Accra, Ghana.</p></body></html>'
     page = {"url": "https://acme.com.gh/", "html": html, "kind": "home", "source": "company website"}
     seen = {}
     out = profile.run("https://acme.com.gh/", "Acme", [page], lookup=lambda u: {"domain": "acme.com.gh"},
-                      crawl_fn=lambda *a, **k: ([page], []), read_images=lambda *a, **k: ("", ""),
-                      network_fn=lambda prof, crawled, company, domain: seen.setdefault("net", {"social": [], "related": {"sites": []}, "mentions": {"hits": []}}),
-                      person_fn=lambda who, role, company, known: {"person": who, "used": True})
-    assert out["network"]["person_reviews"][0]["person"] == out["people"][0]["name"] if out["people"] else True
-    assert "net" in seen
+                      crawl_fn=lambda *a, **k: ([page], []),
+                      network_fn=lambda prof, crawled, company, domain: seen.setdefault("net", {"social": [], "related": {"sites": []}, "mentions": {"hits": []}}))
+    assert "net" in seen and out["network"]
 
 
 # ---- prospect reports: Ghana access, app stores, report assembly, Word files ----
@@ -505,22 +435,6 @@ def test_prospect_export_tables(tmp_path):
     export.export_batch(batch, str(tmp_path / "p.csv"), "csv")
 
 
-def test_prospect_review_checks_quotes():
-    from src import cogni
-    answer = ('{"entity_name":"Acme","global_revenue":{"amount":"$5 billion","currency":"USD","year":"2024","page":"https://acme.com/ir",'
-              '"quote":"Acme reported annual revenue of $5 billion for 2024"},"accepts_ghana_customers":{"answer":"no","page":"https://acme.com/t","quote":"made up words that are nowhere to be found"},'
-              '"ghana_partners":[{"name":"Local Ltd","website":"local.com.gh","page":"https://acme.com/p","quote":"x"}]}')
-    pages = {"https://acme.com/ir": "<p>Acme reported annual revenue of $5 billion for 2024</p>", "https://acme.com/t": "<p>nothing</p>", "https://acme.com/p": "<p>partners</p>"}
-    orig = cogni.run_deep_dive
-    cogni.run_deep_dive = lambda *a, **k: (answer, [])
-    try:
-        out = cogni.prospect_review("Acme", "https://acme.com", fetch=lambda u: {"ok": True, "html": pages[u]})
-    finally:
-        cogni.run_deep_dive = orig
-    d = out["data"]
-    assert out["used"] and d["global_revenue"]["verified"] and not d["accepts_ghana_customers"]["verified"] and not d["ghana_partners"][0]["verified"]
-
-
 # ---- remote computer (SAM / "cogni server"), faster crawling ----
 def test_remote_devices_and_pick():
     from src import remote
@@ -634,19 +548,6 @@ def test_crawl_stops_at_time_cap(monkeypatch):
     pages, _ = crawl.crawl_site("https://acme.com/", max_pages=500, fetch=lambda u: (_time.sleep(0.05), {"ok": True, "url": u, "html": f"<body>{links}</body>", "error": ""})[1],
                                 workers=2, delay=0.0, max_seconds=0.5)
     assert 1 <= len(pages) < 60
-
-
-def test_cogni_prompt_gets_device_rule_only_when_chosen():
-    from src import cogni
-    cogni.set_device("")
-    prompt = "STRICT RULES: use ONLY web_search and read_page. Never use any computer or phone."
-    assert cogni._with_device(prompt) == prompt
-    cogni.set_device("SAM")
-    try:
-        out = cogni._with_device(prompt)
-        assert 'computer named "SAM"' in out and "never click anything that buys" in out
-    finally:
-        cogni.set_device("")
 
 
 def test_settings_remote_and_speed_are_cleaned(tmp_path, monkeypatch):
@@ -796,3 +697,62 @@ def test_login_gate_skips_when_already_signed_in():
         def page(self, url=None):
             return 'URL: https://www.tiktok.com/foryou\nELEMENTS\n[1] link "Upload"'
     assert tiktok.login_gate(Relay(), lambda *a, **k: None, lambda: False) is True
+
+
+# ---- rule-based page reading (no AI) ----
+def _one_page(html, source="company website"):
+    return [{"url": "https://shop.test/", "html": html, "source": source}]
+
+
+def test_signals_read_structured_data_logos_and_checkout():
+    from src import signals
+    html = ('<script type="application/ld+json">{"@type":"Store","paymentAccepted":"Cash, MTN MoMo"}</script>'
+            '<img src="/i/visa.svg" alt="Visa"><i class="fa fa-cc-mastercard"></i>'
+            '<input type="radio" name="payment_method" value="cod"><label>Cash on delivery</label>')
+    found = {(e["category"], e["term"], e["how"]) for e in signals.analyse(_one_page(html), {})["evidence"]}
+    assert ("Mobile money", "MTN MoMo", "structured data") in found
+    assert ("Cards", "Visa", "logo") in found and ("Cards", "Mastercard", "logo") in found
+    assert ("Cash and physical", "cash on delivery", "checkout") in found
+
+
+def test_signals_ignore_negated_and_gift_card_wording():
+    from src import signals
+    html = "<p>We do not accept cheque. Gift card payments are welcome. We take Visa.</p>"
+    result = signals.analyse(_one_page(html), {"Cards": ["Visa", "gift card"], "Cash and physical": ["cheque"]})
+    terms = {e["term"] for e in result["evidence"]}
+    assert terms == {"Visa"}
+    assert {i["why"] for i in result["ignored"]} == {"the sentence says it is not accepted", "gift card, voucher or loyalty wording"}
+
+
+def test_signals_mask_numbers_and_find_code_keys_and_commerce():
+    from src import signals
+    html = ('<p>Pay with MoMo on 0244123456. Account Number: 1234567890123 Ecobank. Visit us in Osu, Accra.</p>'
+            "<script>PaystackPop.setup({key:'pk_live_abcdefghijklmnop'})</script><a href='https://wa.me/233244123456'>Chat</a>"
+            '<button>Add to cart</button>')
+    result = signals.analyse(_one_page(html), {})
+    shown = " ".join(e["quote"] for e in result["evidence"])
+    assert "0244123456" not in shown and "1234567890123" not in shown
+    assert any(s["provider"] == "Paystack" for s in result["provider_signals"])
+    commerce = result["commerce"]
+    assert any(x["what"] == "WhatsApp" for x in commerce["channels"]) and commerce["online"] and commerce["physical"]
+    assert result["coverage"]["pages"] == 1 and result["coverage"]["scripts"] == 1
+
+
+def test_engine_infers_channel_from_shop_markup(monkeypatch):
+    from src import engine
+    page = {"ok": True, "url": "https://shop.test/", "html": "<html><body><button>Add to cart</button></body></html>"}
+    monkeypatch.setattr(engine, "get_page", lambda url, use_browser=True: page)
+    monkeypatch.setattr(engine, "search_payment_snippets", lambda *a, **k: [])
+    result = engine.investigate("Shop", "https://shop.test/", use_browser=False, delay=0)
+    assert result["channel"] == "Online" and result["channel_source"] == "inferred"
+    assert result["coverage"]["pages"] >= 1
+
+
+def test_sitemap_and_common_paths_and_embedded_data():
+    from src import discover, signals
+    xml = "<urlset><url><loc>https://shop.test/how-to-pay</loc></url><url><loc>https://other.com/x</loc></url><url><loc>https://shop.test/a.jpg</loc></url></urlset>"
+    assert list(discover.sitemap_links(xml, "https://shop.test/")) == ["https://shop.test/how-to-pay"]
+    assert "https://shop.test/checkout" in discover.common_urls("https://shop.test/x")
+    html = '<script id="__NEXT_DATA__" type="application/json">{"props":{"faq":"You can pay with Vodafone Cash or Visa at checkout"}}</script>'
+    got = {e["term"] for e in signals.analyse(_one_page(html))["evidence"]}
+    assert {"Vodafone Cash", "Visa"} <= got

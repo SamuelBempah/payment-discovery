@@ -113,7 +113,7 @@ window.Prospect = (() => {
     });
     $("#pr-go").addEventListener("click", async () => {
       const out = await api().prospect_start({ text: $("#pr-text").value, start: Number($("#pr-start").value || 0), count: Number($("#pr-count").value),
-        payments: $("#pr-payments").checked, cogni: $("#pr-cogni").checked, resellers: hasResellers,
+        payments: $("#pr-payments").checked, resellers: hasResellers,
         title: "Prospects " + new Date().toISOString().slice(0, 10) });
       if (!out.ok) { toast(out.error); return; }
       $("#pr-title").textContent = out.count + (out.count === 1 ? " entity" : " entities");

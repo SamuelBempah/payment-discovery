@@ -108,7 +108,6 @@
           <li data-stage="pages"><span class="dot"></span>Read the key pages</li>
           <li data-stage="search"><span class="dot"></span>Check public sources</li>
           <li data-stage="score"><span class="dot"></span>Match payment wording</li>
-          <li data-stage="ai" id="step-ai" hidden><span class="dot"></span>Cogni deep dive (searches and reads more)</li>
           
         </ol>
         <div class="bar"><div class="bar-fill" id="bar"></div></div>
@@ -138,7 +137,6 @@
           </div>
           <div id="bulk-preview" class="tool-preview" hidden></div>
           <label class="check"><input id="bulk-payments" type="checkbox"><span>Also check how each site collects payment <em class="muted">(slower)</em></span></label>
-          <label class="check"><input id="bulk-cogni" type="checkbox"><span>Cogni deep dive on every site: who is behind it, where it is, how it is reached <em class="muted">(much slower, needs Cogni connected in Settings)</em></span></label>
           <div class="row-actions"><button id="bulk-go" class="btn btn-signal" type="button" disabled>Start</button></div>
         </div>
         <h3 class="tool-h">Previous lists</h3>
@@ -160,7 +158,7 @@
       <div id="pr-idle" class="stage wide">
         <p class="eyebrow mono">TAXPAYER PROSPECTS</p>
         <h2>Pre-identify non-resident e-commerce entities</h2>
-        <p class="lede">Type up to 10 entities, or load a list. For each one TillScout fills the E-Commerce Unit's Taxpayer Prospect (pre-identification) Report: basic information, financial overview, website analysis, whether the offering is available in Ghana, recommendations and references. It checks the Ghana App Store and Google Play, and Cogni researches revenue, history and Ghana partners. Reports save as Word files in your template.</p>
+        <p class="lede">Type up to 10 entities, or load a list. For each one TillScout fills the E-Commerce Unit's Taxpayer Prospect (pre-identification) Report: basic information, financial overview, website analysis, whether the offering is available in Ghana, recommendations and references. It checks the Ghana App Store and Google Play. Reports save as Word files in your template.</p>
         <div class="card tool-card">
           <label class="tool-label" for="pr-text">Entities (one per line: a name, a website, or "name, website")</label>
           <textarea id="pr-text" class="input" rows="5" spellcheck="false" placeholder="Adobe, adobe.com&#10;Canva&#10;netflix.com"></textarea>
@@ -179,9 +177,8 @@
             <button id="pr-unres" class="btn btn-sm btn-ghost" type="button" hidden>Remove</button>
           </div>
           <label class="check"><input id="pr-payments" type="checkbox" checked><span>Check how each entity takes payment</span></label>
-          <label class="check"><input id="pr-cogni" type="checkbox" checked><span>Cogni research: revenue, history, Ghana partners <em class="muted">(needs Cogni connected in Settings)</em></span></label>
           <div class="row-actions"><button id="pr-go" class="btn btn-signal" type="button">Start</button></div>
-          <p class="fine">For a Ghana access test that counts, run TillScout on a Ghana connection with the VPN off. TillScout reads pages and looks for notices; it never buys or submits anything. A figure or partner Cogni cannot back with a quote from the page is marked as unconfirmed.</p>
+          <p class="fine">For a Ghana access test that counts, run TillScout on a Ghana connection with the VPN off. TillScout reads pages and looks for notices; it never buys or submits anything.</p>
         </div>
         <h3 class="tool-h">Previous batches</h3>
         <div id="pr-recent"></div>
@@ -210,7 +207,6 @@
             <label class="tool-label" for="tt-max">Profiles to read</label>
             <select id="tt-max" class="input input-sm"><option>20</option><option selected>40</option><option>80</option><option>150</option></select>
           </div>
-          <label class="check"><input id="tt-cogni" type="checkbox"><span>Cogni deep dive on every account kept <em class="muted">(much slower, needs Cogni connected in Settings)</em></span></label>
           <label class="check"><input id="tt-show" type="checkbox"><span>Show the TikTok window while it works <em class="muted">(off: it runs hidden, and the window only appears if TikTok needs you to complete a check or log in)</em></span></label>
           <p class="fine">TillScout works through TikTok slowly, like a person. If TikTok shows a security check or asks you to log in, the window opens so you can complete it, and TillScout carries on; it never tries to get around one. TikTok's terms limit automated collection, so use this for official, public-interest review and keep the searches modest.</p>
           <div class="row-actions"><button id="tt-go" class="btn btn-signal" type="button">Start</button></div>
@@ -273,40 +269,17 @@
 
         <div class="card setting setting-ai">
           <div>
-            <h3>AI helper: Google Gemini (free key)</h3>
-            <p class="muted" id="gem-status">No key saved.</p>
-            <p class="muted">Get a free key at <span class="mono">aistudio.google.com/apikey</span>, paste it here and press Save. It is checked with Google, then stored protected for this Windows user. It is only ever sent to Google. Gemini searches Google and reads pages for the deep dive, profile and prospect reports, reads screenshots, and finds websites; TillScout re-opens every page it cites and checks the quotes itself. Free keys have daily limits, so answers are remembered for a day. Free-tier content may be used by Google to improve its products, so for sensitive work use a key with billing switched on.</p>
-            <div class="ai-form" id="gem-form">
-              <input id="gem-key" class="input" type="password" placeholder="Paste your Google AI Studio key" autocomplete="off" spellcheck="false">
-              <button id="gem-save" class="btn btn-ghost" type="button">Save</button>
-            </div>
-            <div class="ai-limit"><label for="set-ai-provider">AI to use</label>
-              <select id="set-ai-provider" class="input input-sm"><option value="auto">Automatic (Gemini when a key is saved)</option><option value="gemini">Gemini only</option><option value="cogni">Cogni only</option></select></div>
-            <div class="ai-limit"><label for="set-gem-model">Models</label>
-              <input id="set-gem-model" class="input input-sm" type="text" placeholder="research model (blank = best free, automatic)" spellcheck="false">
-              <input id="set-gem-fast" class="input input-sm" type="text" placeholder="fast model (blank = automatic)" spellcheck="false"></div>
-          </div>
-          <div class="setting-actions">
-            <button id="gem-forget" class="btn btn-ghost" type="button" hidden>Remove key</button>
-          </div>
-        </div>
-
-        <div class="card setting setting-ai">
-          <div>
-            <h3>AI review with Dwenlite Cogni</h3>
-            <p class="muted" id="ai-status">Not connected.</p>
-            <p class="muted">After the normal check, Cogni's research agent does a deep dive: it searches the web and reads the organisation's own pages and public pages about it, then reports how it collects payment. It is told to read public pages only. Only the company name and what TillScout already found are sent. TillScout re-opens every page Cogni cites and checks the quote itself; anything it cannot check is marked unconfirmed or shown as an unverified suggestion.</p>
-            <div class="ai-limit"><label for="set-ai-min">Time limit per deep dive</label>
-              <input id="set-ai-min" type="range" min="1" max="20" step="1"><span id="set-ai-min-val" class="mono"></span></div>
+            <h3>Dwenlite account (for a remote computer)</h3>
+            <p class="muted" id="ai-status">Not signed in.</p>
+            <p class="muted">Only needed to fetch pages through a computer in your account (see below). TillScout uses no AI: every finding comes from fixed rules and shows the page text, tag or code it came from.</p>
             <div class="ai-form" id="ai-form">
-              <input id="ai-email" class="input" type="email" placeholder="Cogni email" autocomplete="off" spellcheck="false">
-              <input id="ai-pass" class="input" type="password" placeholder="Cogni password" autocomplete="off">
-              <button id="ai-connect" class="btn btn-ghost" type="button">Connect</button>
+              <input id="ai-email" class="input" type="email" placeholder="Dwenlite email" autocomplete="off" spellcheck="false">
+              <input id="ai-pass" class="input" type="password" placeholder="Dwenlite password" autocomplete="off">
+              <button id="ai-connect" class="btn btn-ghost" type="button">Sign in</button>
             </div>
           </div>
           <div class="setting-actions">
-            <button id="ai-disconnect" class="btn btn-ghost" type="button" hidden>Disconnect</button>
-            <label class="switch" title="Use Cogni in every investigation"><input id="set-ai" type="checkbox"><span></span></label>
+            <button id="ai-disconnect" class="btn btn-ghost" type="button" hidden>Sign out</button>
           </div>
         </div>
 
@@ -334,8 +307,8 @@
 
         <div class="card setting">
           <div>
-            <h3>Cogni server: a computer with open internet</h3>
-            <p class="muted">If this network blocks sites, TillScout can fetch pages through a computer in your Cogni account that is always on with unrestricted internet (for example SAM, or the one you name "cogni server"). It opens each page in its own hidden browser, reading only. Cogni's own research may use it too. The computer's Cogni agent must be running with screen permission.</p>
+            <h3>Remote computer with open internet</h3>
+            <p class="muted">If this network blocks sites, TillScout can fetch pages through a computer in your Dwenlite account that is always on with unrestricted internet (for example SAM). It opens each page in its own hidden browser, reading only. Cogni's own research may use it too. The computer's Cogni agent must be running with screen permission.</p>
             <div class="ai-limit"><label for="set-remote-device">Computer</label>
               <select id="set-remote-device" class="input input-sm"><option value="">None chosen</option></select>
               <button id="set-remote-refresh" class="btn btn-sm btn-ghost" type="button">Refresh</button>
@@ -360,17 +333,9 @@
         <div class="card setting">
           <div>
             <h3>Trace the owner and linked sites</h3>
-            <p class="muted">Goes beyond the business's own website, using public sources only: its social pages, other pages that share its phone, email or registration number, public reviews, complaints and news, old copies of the site (to find former contacts and owners), and subdomains. The people who run it are traced in their business role, and Cogni researches their other businesses and public dealings. It never logs in or reads private accounts. Same-name people are possible, so each hit says whether it also mentions the business.</p>
+            <p class="muted">Goes beyond the business's own website, using public sources only: its social pages, other pages that share its phone, email or registration number, public reviews, complaints and news, old copies of the site (to find former contacts and owners), and subdomains. The people who run it are traced in their business role. It never logs in or reads private accounts. Same-name people are possible, so each hit says whether it also mentions the business.</p>
           </div>
           <label class="switch"><input id="set-deep-trace" type="checkbox"><span></span></label>
-        </div>
-
-        <div class="card setting">
-          <div>
-            <h3>Read pictures with Cogni</h3>
-            <p class="muted">Where words alone miss things (contact numbers or registration numbers inside banner images, payment logos, pages drawn as pictures), TillScout takes a screenshot of the public page in a hidden browser and Cogni's image model reads it. Used in every tool: investigations, website lists and TikTok. Needs Cogni connected. Each screenshot counts against your Cogni allowance.</p>
-          </div>
-          <label class="switch"><input id="set-ai-images" type="checkbox"><span></span></label>
         </div>
 
         <div class="card setting">

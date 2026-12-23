@@ -1,5 +1,5 @@
 """Bulk mode: read a list of websites from Excel, CSV or a text file, then collect public domain and site facts
-for each one (and optionally a payment check and a Cogni profile)."""
+for each one (and optionally a payment check and the business profile)."""
 import csv
 import os
 import re
@@ -86,9 +86,9 @@ def summarise_payments(result):
             "providers": [p["provider"] for p in result.get("providers", [])], "status": result.get("status", "")}
 
 
-def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, investigate=None, profile=None):
+def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, investigate=None):
     """Look up every site. progress(event) gets {"done","total","percent","message","row"} after each site.
-    investigate(name, url) and profile(subject, known) are supplied by the app when those options are on."""
+    investigate(name, url) is supplied by the app when those options are on."""
     options = options or {}
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
@@ -103,7 +103,7 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
             return
         site = sites[index]
         info = lookup(site["input"] or site["domain"], progress=None, wayback=options.get("wayback", True),
-                      use_browser=options.get("use_browser", True), see=options.get("see"))
+                      use_browser=options.get("use_browser", True))
         row = {"name": site["name"], "input": site["input"], "domain": site["domain"], "info": info,
                "payments": None, "profile": None}
         rows[index] = row
@@ -121,12 +121,8 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
     steps = []
     if options.get("payments") and investigate:
         steps.append("payments")
-    if options.get("cogni") and profile:
-        steps.append("cogni")
     if options.get("business") and options.get("profiler"):
         steps.append("business")
-    if "business" in steps and "cogni" in steps:
-        steps.remove("cogni")  # the business profile already includes Cogni's deep dive
     for number, row in enumerate(deep, start=1):
         if stopped():
             break
@@ -135,19 +131,17 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
                 break
             url = row["info"].get("final_url") or "https://" + row["domain"] + "/"
             emit({"done": counter["done"], "total": total, "phase": step, "percent": 70 + int(30 * (number - 1) / max(len(deep), 1)),
-                  "message": {"payments": "Payment check: ", "business": "Business profile: "}.get(step, "Cogni deep dive: ") + row["domain"]})
+                  "message": {"payments": "Payment check: ", "business": "Business profile: "}.get(step, "") + row["domain"]})
             try:
                 if step == "payments":
                     row["payments"] = summarise_payments(investigate(row["name"] or row["domain"], url))
                 elif step == "business":
                     row["business"] = options["profiler"](url, row["name"] or row["domain"], [], payments=row.get("payments"),
                                                           progress=None, should_stop=stopped)
-                else:
-                    row["profile"] = profile(row["name"] or row["domain"], url, row)
             except Exception as error:
                 row[step + "_error"] = str(error)[:200]
         emit({"done": counter["done"], "total": total, "phase": "row", "percent": 70 + int(30 * number / max(len(deep), 1)),
               "message": f"Finished {row['domain']}", "row": row})
     return {"kind": "bulk", "title": options.get("title", "Website list"), "created": datetime.now(timezone.utc).isoformat(),
-            "options": {k: options.get(k) for k in ("payments", "cogni", "business")},
+            "options": {k: options.get(k) for k in ("payments", "business")},
             "count": len(finished), "stopped": stopped(), "rows": finished}

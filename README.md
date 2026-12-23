@@ -66,9 +66,21 @@ The UI animates only `transform` and `opacity`, batches DOM writes with `request
 
 TillScout also reports which providers (Paystack, Flutterwave, Hubtel, Stripe, PayPal and others) a company uses. It looks two ways: the provider is named in the wording, or the page's own code loads it (a script, frame or form is strong evidence; a plain link or logo is weaker). The list lives in `config/providers.yaml`; put a copy named `providers.yaml` in the app data folder to add your own.
 
-## AI review with Dwenlite Cogni
+## How TillScout reads a site (no AI)
 
-In Settings, connect your Dwenlite Cogni account (email and password; the password is not saved, only a sign-in token protected for your Windows user). After the normal check, TillScout makes **one** call to Cogni with short payment-related excerpts of the pages it read. Cogni's findings only count when they quote words that really appear on a page TillScout read; anything else is shown as an unverified suggestion. It can be switched off in Settings, and a failure never stops an investigation.
+TillScout uses no AI and needs no key, quota or internet service beyond the sites themselves. Every finding comes from a fixed rule
+(`src/signals.py`) and keeps the exact text, tag or code it came from. For each organisation it:
+
+- crawls the home page, the most promising links, a second level, the `sitemap.xml` and the usual payment addresses (`/checkout`, `/how-to-pay`, `/faq`, `/delivery`...);
+- reads **structured data** (schema.org `paymentAccepted`), **payment logos and icons** (file names, alt text, icon classes), **checkout markup** (WooCommerce gateways) and words held in page data (Next.js/Nuxt JSON);
+- spots **integrations** by public keys and widget calls (`pk_live_`, `FLWPUBK`, `PaystackPop.setup`, PayPal and Square scripts);
+- finds **published payment details**: mobile money numbers, USSD codes, merchant and paybill numbers, bank account details (digits masked);
+- handles **negation and gift cards** ("we do not accept cash", "gift card") so they are not counted, and lists what it left out;
+- notes **commerce facts**: shop platform, add to cart or booking, order by WhatsApp or phone, delivery, prices and currencies, address, GPS digital address, opening hours, maps, linked PDFs (read when `pypdf` is installed);
+- infers online, physical or both from those facts when no payment method is stated, labelled as an inference;
+- reports its **coverage** (pages, images, scripts, forms, structured blocks, JavaScript-only pages) so "nothing found" says what was checked.
+
+The Dwenlite account in Settings is used only to reach a remote computer (below).
 
 ## Website list and TikTok (v1.2)
 
@@ -104,7 +116,7 @@ Reports save as Word files in the unit's template (`config/prospect_template.doc
 Recommendations are drafts for an officer to review. TillScout never buys or submits anything: a test purchase is the officer's.
 For an access test that counts, run it in Ghana with the VPN off.
 
-## Cogni server (a computer with open internet) and crawl speed
+## Remote computer (open internet) and crawl speed
 
 If the Wi-Fi blocks the sites TillScout needs, choose a computer from your Cogni account (for example "SAM", or one you name
 "cogni server") in Settings. In "automatic" mode TillScout fetches directly first and sends a page through that computer when the
@@ -122,13 +134,3 @@ trace, reviews and old-copy checks run side by side. Requests to one site are st
 - **Crawler** (and Website list) answers one question: does this organisation take payment online, physically, or both, and with which methods and providers. When the site states no method, the channel is shown as an inferred reading (for example "Online (inferred)") with the quotes behind it, or Cogni's own verdict when it gives one.
 - **Prospects** runs the full-fledged crawl: owner and directors, locations, contacts, registry checks, residency and the deep trace.
 - Every network part (pages, look-ups, search, DNS over HTTPS, screenshots, the registry form, TikTok) goes through the computer chosen in Settings when the network blocks you, or always if you set it so. The Cogni cloud API, TLS certificate and WHOIS (port 43) checks are called directly and cannot be routed.
-
-## AI helper: Google Gemini (free key) or Cogni
-
-Settings > "AI helper: Google Gemini" takes a free Google AI Studio key (aistudio.google.com/apikey). The key is checked with Google,
-then stored protected for the Windows user (DPAPI) and sent only to Google in a header. Never commit a key to this repository.
-With a key saved and "Automatic" selected, Gemini does everything Cogni did: payment deep dive, finding a website, business and person
-profiles, prospect reports and reading screenshots (Cogni is used only when there is no Gemini key, or when chosen). Gemini searches Google and
-reads pages in one request; TillScout still re-opens each cited page and checks the quotes.
-Cost control: a cheap model for small jobs and a stronger one for research (changeable in Settings), a pause between requests, patient
-retries on the per-minute limit, answers remembered for 24 hours, and a counter of today's requests.

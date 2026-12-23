@@ -15,6 +15,8 @@ OFFLINE = {"Cash and physical"}
 
 
 def label_source(found, company_domain):
+    if found.get("label") in POINTS and found["source"] == "company website":
+        return found["label"]
     if found["source"] == "ai report":
         return "ai report (unconfirmed)"
     if found["source"] == "company website":

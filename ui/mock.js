@@ -68,9 +68,9 @@
   const api = {
     app_info: async () => ({ version: "1.1.0 (preview)", data_dir: "C:\\Users\\you\\AppData\\Roaming\\TillScout" }),
     get_settings: async () => settings,
-    cogni_status: async () => ({ connected: cogniOn, email: cogniOn ? "you@example.com" : "" }),
-    cogni_connect: async (email) => { await wait(900); if (!email) return { ok: false, error: "Enter the email and password you use for Dwenlite Cogni." }; cogniOn = true; return { ok: true }; },
-    cogni_disconnect: async () => { cogniOn = false; return { ok: true }; },
+    account_status: async () => ({ connected: cogniOn, email: cogniOn ? "you@example.com" : "" }),
+    account_connect: async (email) => { await wait(900); if (!email) return { ok: false, error: "Enter your Dwenlite email and password." }; cogniOn = true; return { ok: true }; },
+    account_disconnect: async () => { cogniOn = false; return { ok: true }; },
     check_update: async () => {
       await wait(900);
       return { ok: true, available: true, current: "1.1.0", version: "1.1.9", size: 160e6,

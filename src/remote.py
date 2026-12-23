@@ -20,8 +20,8 @@ BLOCK_NOTE = re.compile(r"bot check|cookie notice|captcha|access denied", re.IGN
 
 
 def _home(action, body, timeout=20):
-    from . import cogni
-    return cogni._home(action, body, timeout=timeout)
+    from . import account
+    return account._home(action, body, timeout=timeout)
 
 
 def devices(home=None):

@@ -507,7 +507,7 @@ def flags_for(info):
     return flags
 
 
-def lookup(text, progress=None, wayback=True, use_browser=True, see=None):
+def lookup(text, progress=None, wayback=True, use_browser=True):
     """Everything above for one address. Never raises; each part fills in what it can."""
     emit = progress or (lambda message: None)
     domain = registered_domain(text)
@@ -566,19 +566,5 @@ def lookup(text, progress=None, wayback=True, use_browser=True, see=None):
             if len(keep_excerpt) < 400:
                 info["site"]["excerpt"] = (keep_excerpt + " " + more.get("excerpt", ""))[:1200]
             info["site"]["readable"] = info["site"].get("readable") or more.get("readable")
-    if see and html and not info["challenge"]:
-        site = info["site"]
-        if not (site.get("readable") and site.get("emails") and site.get("phones") and site.get("registration_numbers")):
-            emit(f"{domain}: Cogni is reading screenshots")
-            from . import vision
-            text, error = vision.read_page_images(final_url, see)
-            if text:
-                more = site_profile(vision.as_page(text), final_url)
-                merge_profiles(site, more)
-                site["image_text"] = text[:1500]
-                site["readable"] = site.get("readable") or len(text) >= 200
-                site["emails"] = sorted(set(site.get("emails", [])) | set(more.get("emails", [])))[:8]
-            elif error:
-                site["image_error"] = error
     info["flags"] = flags_for(info)
     return info

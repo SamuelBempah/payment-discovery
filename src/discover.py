@@ -50,3 +50,33 @@ def rank_links(links, max_pages=8):
 
     scored.sort(key=lambda item: item["score"], reverse=True)
     return scored[:max_pages]
+
+
+# Pages where payment information usually sits, tried even when the home page does not link to them.
+COMMON_PATHS = ("/checkout", "/cart", "/payment", "/payments", "/pay", "/how-to-pay", "/payment-methods", "/payment-options",
+                "/faq", "/faqs", "/delivery", "/shipping", "/terms", "/terms-and-conditions", "/pricing", "/contact", "/contact-us",
+                "/about", "/about-us", "/help", "/support", "/shop", "/store", "/book", "/booking")
+SITEMAP_WORDS = tuple(KEYWORD_SCORES)
+
+
+def sitemap_links(xml, base_url, limit=400):
+    """Addresses listed in a sitemap.xml (or sitemap index), on the same site, best payment-related ones first."""
+    import re
+    base_domain = tldextract.extract(base_url).top_domain_under_public_suffix.lower()
+    found = {}
+    for loc in re.findall(r"<loc>\s*(?:<!\[CDATA\[)?\s*([^<\s\]]+)", xml or "", flags=re.I):
+        loc = loc.strip()
+        if not loc.startswith(("http://", "https://")) or loc.lower().endswith(SKIP_EXTENSIONS):
+            continue
+        if tldextract.extract(loc).top_domain_under_public_suffix.lower() != base_domain:
+            continue
+        found[loc] = loc.rsplit("/", 1)[-1].replace("-", " ").replace("_", " ")
+        if len(found) >= limit:
+            break
+    return found
+
+
+def common_urls(base_url):
+    parsed = urlparse(base_url)
+    root = f"{parsed.scheme}://{parsed.netloc}"
+    return {root + path: path.strip("/").replace("-", " ") for path in COMMON_PATHS}

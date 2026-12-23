@@ -14,10 +14,10 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import bulk, crawl, gemini, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, storage, tiktok, updater
+from src import account, bulk, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
-from src import cogni, windowstate
+from src import windowstate
 from src.settings import load_settings, save_settings
 
 VERSION = "1.1.0"
@@ -55,9 +55,9 @@ class Api:
 
     # ---- the remote computer (for networks that block sites) ------------
     def remote_devices(self):
-        """The computers in the Cogni account, so one (SAM, "cogni server"...) can be chosen to fetch pages."""
-        if not cogni.status()["connected"]:
-            return {"ok": False, "error": "Connect Cogni first (Settings, AI review)."}
+        """The computers in the Dwenlite account, so one (SAM, "cogni server"...) can be chosen to fetch pages."""
+        if not account.status()["connected"]:
+            return {"ok": False, "error": "Sign in to your Dwenlite account first (Settings, Remote computer)."}
         try:
             found = remote.devices()
         except Exception as error:
@@ -79,13 +79,11 @@ class Api:
     def _settings(self):
         """Settings for a run, with the remote computer switched on or off to match."""
         settings = load_settings()
-        cogni.set_provider(settings["ai_provider"])
-        gemini.set_models(settings["gemini_model"], settings["gemini_fast_model"])
         relay = None
         self._remote_problem = ""
         if settings["remote_mode"] != "off":
-            if not cogni.status()["connected"]:
-                self._remote_problem = "Cogni is not connected, so the chosen computer cannot be used."
+            if not account.status()["connected"]:
+                self._remote_problem = "You are not signed in to your Dwenlite account, so the chosen computer cannot be used."
             else:
                 try:
                     found = remote.devices()
@@ -98,11 +96,8 @@ class Api:
                         self._remote_problem = f"{chosen['name'] or 'The chosen computer'} runs the Cogni agent without screen permission. Start it with --allow-gui so it can open a browser."
                     else:
                         relay = remote.Relay(chosen["id"], chosen["name"])
-                        cogni.set_device(chosen["name"])
                 except Exception as error:
                     self._remote_problem = "Could not list your Cogni computers: " + str(error)[:100]
-        if relay is None:
-            cogni.set_device("")
         # a computer you chose is used for everything: its browser opens every page, search, picture and TikTok look-up
         mode = "always" if relay else "off"
         fetcher.configure_remote(relay, mode, search=remote.make_search(relay) if relay else None)
@@ -128,10 +123,7 @@ class Api:
         if not name:
             return {"auto": None, "candidates": [], "how": ""}
         settings = self._settings()
-        finder = None
-        if settings.get("ai_review") and cogni.status()["connected"]:
-            finder = lambda n: cogni.find_websites(n, progress=lambda m: self._push("onFind", {"message": m}))  # noqa: E731
-        return engine.pick_site(name, finder=finder)
+        return engine.pick_site(name)
 
     def start(self, name, url):
         name = (name or "").strip()
@@ -154,9 +146,6 @@ class Api:
                 should_stop=self._stop.is_set,
                 max_pages=settings["max_pages"],
                 use_browser=settings["use_browser"],
-                ai=(lambda *a, **k: cogni.deep_review(*a, minutes=settings["ai_minutes"], **k))
-                if settings.get("ai_review") and cogni.status()["connected"] else None,
-                see=self._see(settings),
             )
             result["id"] = storage.save_run(result)
             self._push("onDone", result)
@@ -165,38 +154,20 @@ class Api:
         except Exception as error:
             self._push("onError", {"message": str(error)[:300]})
 
-    # ---- Cogni AI review -------------------------------------------------
-    def cogni_status(self):
-        settings = load_settings()
-        cogni.set_provider(settings["ai_provider"])
-        gemini.set_models(settings["gemini_model"], settings["gemini_fast_model"])
-        return cogni.status()
+    # ---- Dwenlite account (only used to reach a remote computer) ----------
+    def account_status(self):
+        return account.status()
 
-    def cogni_connect(self, email, password):
+    def account_connect(self, email, password):
         try:
-            cogni.connect(email, password)
-            return {"ok": True, **cogni.status()}
-        except cogni.CogniError as error:
+            account.connect(email, password)
+            return {"ok": True, **account.status()}
+        except account.AccountError as error:
             return {"ok": False, "error": str(error)}
 
-    def gemini_connect(self, key):
-        """Check a Google AI Studio key with Google and save it (protected for this Windows user)."""
-        try:
-            found = gemini.connect(key)
-            return {"ok": True, "models": found["models"], **cogni.status()}
-        except cogni.CogniError as error:
-            return {"ok": False, "error": str(error)}
-
-    def gemini_forget(self):
-        gemini.forget()
-        return {"ok": True, **cogni.status()}
-
-    def gemini_usage(self):
-        return {**gemini.status(), "date": gemini.usage()["date"], "searches": gemini.usage()["searches"]}
-
-    def cogni_disconnect(self):
-        cogni.forget_account()
-        return {"ok": True, **cogni.status()}
+    def account_disconnect(self):
+        account.forget_account()
+        return {"ok": True, **account.status()}
 
     def stop(self):
         self._stop.set()
@@ -246,38 +217,18 @@ class Api:
     def _busy(self):
         return self._worker is not None and self._worker.is_alive()
 
-    def _cogni_ready(self, settings):
-        return bool(settings.get("ai_review") and cogni.status()["connected"])
-
-    def _see(self, settings):
-        """The picture reader (Cogni's image model) when Cogni is connected and picture reading is on."""
-        return cogni.see if self._cogni_ready(settings) and settings.get("ai_images", True) else None
-
     def _profiler(self, settings):
         """Builds the full business profile (whole-site crawl, owner, locations, residency) for one site."""
-        if not settings.get("full_profile", True):
-            return None
-        see = self._see(settings)
-        use_ai = self._cogni_ready(settings)
-
         def run(website, name, pages, payments=None, progress=None, should_stop=None):
             stop = should_stop or self._stop.is_set
-            review = None
-            if use_ai:
-                review = lambda known: cogni.profile_review(  # noqa: E731
-                    f"{name} ({website})", known, minutes=settings["ai_minutes"], progress=progress, should_stop=stop)
             deep = settings.get("deep_trace", True)
-            person = None
-            if use_ai and deep:
-                person = lambda who, role, company, known: cogni.person_review(  # noqa: E731
-                    who, role, company, known, minutes=max(2, settings["ai_minutes"] // 2), progress=progress, should_stop=stop)
             wider = (lambda prof, crawled, company, domain: network.trace(  # noqa: E731
                 prof, crawled, company, domain, progress=progress, should_stop=stop)) if deep else None
             try:
                 return profile.run(website, name, pages, max_pages=settings["crawl_pages"], use_browser=settings["use_browser"],
-                                   progress=progress, should_stop=stop, see=see, cogni_review=review, payments=payments,
-                                   registry_fn=lambda n: registry.lookup(n, see=see, progress=progress),
-                                   max_seconds=settings["crawl_minutes"] * 60, network_fn=wider, person_fn=person)
+                                   progress=progress, should_stop=stop, payments=payments,
+                                   registry_fn=lambda n: registry.lookup(n, progress=progress),
+                                   max_seconds=settings["crawl_minutes"] * 60, network_fn=wider)
             except Exception as error:
                 return {"error": "The business profile could not be built: " + str(error)[:160]}
         return run
@@ -310,28 +261,17 @@ class Api:
 
     def _run_bulk(self, sites, options):
         settings = self._settings()
-        use_ai = bool(options.get("cogni")) and self._cogni_ready(settings)
-
-        def profile(subject, url, row):
-            info = row["info"]
-            site = info.get("site") or {}
-            known = (f"domain {info.get('domain')}, registered {info.get('registered') or 'unknown'}, registrar {info.get('registrar') or 'unknown'}. "
-                     f"TillScout read the site and found: title '{site.get('title', '')}'; emails {site.get('emails') or 'none'}; "
-                     f"phones {site.get('phones') or 'none'}; social {list((site.get('socials') or {}).keys()) or 'none'}; "
-                     f"registration numbers {site.get('registration_numbers') or 'none'}; places {site.get('places') or 'none'}. "
-                     f"Text of the home page: {site.get('excerpt') or '(nothing readable: the site draws itself with JavaScript, so rely on searches and social pages)'}")
-            return cogni.profile_review(f"{subject} ({url})", known, minutes=settings["ai_minutes"], should_stop=self._stop.is_set)
 
         investigate = None
         if options.get("payments"):
             investigate = lambda name, url: engine.investigate(  # noqa: E731
-                name, url, should_stop=self._stop.is_set, max_pages=min(settings["max_pages"], 10), use_browser=False, ai=None)
+                name, url, should_stop=self._stop.is_set, max_pages=min(settings["max_pages"], 10), use_browser=False)
         try:
             batch = bulk.run_bulk(
-                sites, {"payments": bool(options.get("payments")), "cogni": use_ai, "wayback": True, "use_browser": settings["use_browser"], "see": self._see(settings), "business": bool(options.get("business")),
+                sites, {"payments": bool(options.get("payments")), "wayback": True, "use_browser": settings["use_browser"],
                         "profiler": None, "title": str(options.get("title") or "Website list")[:80]},
                 progress=lambda event: self._push("onBulk", event), should_stop=self._stop.is_set,
-                investigate=investigate, profile=profile if use_ai else None)
+                investigate=investigate)
             batch["id"] = storage.save_batch(batch)
             self._push("onBulkDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"]})
         except Exception as error:
@@ -382,8 +322,6 @@ class Api:
     def _run_prospect(self, entities, options):
         settings = self._settings()
         stop = self._stop.is_set
-        see = self._see(settings)
-        use_ai = bool(options.get("cogni", True)) and self._cogni_ready(settings)
 
         def find_site(name):
             from src.find_website import rank_candidates, search_websites
@@ -395,22 +333,19 @@ class Api:
             return f"{parts.scheme}://{parts.netloc}/" if parts.netloc else found[0]["url"]
 
         def investigate(name, url):
-            return bulk.summarise_payments(engine.investigate(name, url, should_stop=stop, max_pages=min(settings["max_pages"], 10), use_browser=False, ai=None))
+            return bulk.summarise_payments(engine.investigate(name, url, should_stop=stop, max_pages=min(settings["max_pages"], 10), use_browser=False))
 
         def profile_fn(url, name, payments, pages_out):
-            return profile.run(url, name, [], max_pages=settings["crawl_pages"], use_browser=settings["use_browser"], should_stop=stop, see=see,
+            return profile.run(url, name, [], max_pages=settings["crawl_pages"], use_browser=settings["use_browser"], should_stop=stop,
                                payments=payments, registry_fn=None, max_seconds=settings["crawl_minutes"] * 60, pages_out=pages_out,
                                network_fn=(lambda prof, crawled, company, domain: network.trace(prof, crawled, company, domain, should_stop=stop)) if settings.get("deep_trace", True) else None)
-
-        def review(name, url, known):
-            return cogni.prospect_review(name, url, known, minutes=settings["ai_minutes"], should_stop=stop)
 
         def reseller_fn(site):
             url = site.get("input") or site["domain"]
             if not url.startswith("http"):
                 url = "https://" + url
-            prof = profile.run(url, site.get("name", ""), [], max_pages=40, use_browser=settings["use_browser"], should_stop=stop, see=see,
-                               registry_fn=lambda n: registry.lookup(n, see=see), max_seconds=150)
+            prof = profile.run(url, site.get("name", ""), [], max_pages=40, use_browser=settings["use_browser"], should_stop=stop,
+                               registry_fn=lambda n: registry.lookup(n), max_seconds=150)
             prof = prof or {}
             best = (prof.get("registry") or {}).get("best") or {}
             info = prof.get("domain_info") or {}
@@ -421,7 +356,7 @@ class Api:
 
         from src.find_website import run_search
         deps = {"find_site": find_site, "investigate": investigate if options.get("payments", True) else None, "profile_fn": profile_fn,
-                "review": review if use_ai else None, "search": run_search, "probe": __import__("src.access", fromlist=["x"]).http_probe,
+                "search": run_search, "probe": __import__("src.access", fromlist=["x"]).http_probe,
                 "reseller_fn": reseller_fn}
         resellers = list(self._pending_resellers) if options.get("resellers") else None
         try:
@@ -479,16 +414,9 @@ class Api:
 
     def _run_tiktok(self, options):
         settings = self._settings()
-        use_ai = bool(options.get("cogni")) and self._cogni_ready(settings)
         queries = [q for q in str(options.get("queries") or "").splitlines() if q.strip()] or None
-
-        def profile_ai(row):
-            known = f"TikTok bio: {row['bio']}; link in bio: {row['link'] or 'none'}; phones: {', '.join(row['phones']) or 'none'}"
-            return cogni.profile_review(f"TikTok account @{row['handle']} ({row['name']}) {row['url']}", known,
-                                        minutes=settings["ai_minutes"], should_stop=self._stop.is_set)
         common = dict(progress=lambda event: self._push("onTiktok", event), should_stop=self._stop.is_set,
-                      lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"], see=self._see(settings)),
-                      profile_ai=profile_ai if use_ai else None, see=self._see(settings))
+                      lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"]))
         maximum = int(options.get("max_profiles") or 40)
         relay = fetcher.REMOTE["relay"]
         if relay:
@@ -688,10 +616,10 @@ def selftest(report_path):
     check("ui files bundled", ui_files)
     check("keyword list bundled", keywords)
     check("payment provider list bundled", provider_list)
-    def ai_module():
-        assert cogni.build_prompt("A", "u", [], ["Cards"]) is None
+    def signals_module():
+        assert signals.analyse([{"url": "u", "html": "<p>Pay with MTN MoMo</p>", "source": "company website"}])["evidence"] is not None
 
-    check("AI review module", ai_module)
+    check("page signal module", signals_module)
     check("history database", history)
     check("window toolkit", window_toolkit)
     check("browser driver", browser_driver)
