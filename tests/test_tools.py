@@ -1093,3 +1093,33 @@ def test_fetch_page_retries_busy_replies(monkeypatch):
     assert fetcher.fetch_page("https://retry.test/")["ok"]
     monkeypatch.setattr(fetcher._client, "get", lambda url, timeout=0: httpx.Response(403, request=req))
     assert fetcher.fetch_page("https://refuse.test/")["error"] == "HTTP status 403"
+
+
+def test_browser_skips_heavy_and_tracking_requests_and_caches(monkeypatch):
+    from src import fetcher
+
+    class Req:
+        def __init__(self, kind, url):
+            self.resource_type, self.url = kind, url
+
+    class Route:
+        def __init__(self, request):
+            self.request, self.done = request, ""
+
+        def abort(self):
+            self.done = "abort"
+
+        def continue_(self):
+            self.done = "go"
+    results = {}
+    for kind, url in (("image", "https://a.test/x.png"), ("script", "https://www.googletagmanager.com/gtm.js"), ("script", "https://a.test/app.js"), ("document", "https://a.test/")):
+        route = Route(Req(kind, url))
+        fetcher._route(route)
+        results[url] = route.done
+    assert results == {"https://a.test/x.png": "abort", "https://www.googletagmanager.com/gtm.js": "abort", "https://a.test/app.js": "go", "https://a.test/": "go"}
+    renderer = fetcher._Renderer()
+    calls = []
+    monkeypatch.setattr(renderer, "submit", lambda job, wait: calls.append(job) or {"status": 200, "html": "<p>x</p>", "url": job[0], "requests": []})
+    renderer.render("https://a.test/", 5)
+    renderer.render("https://a.test/", 5)
+    assert len(calls) == 1

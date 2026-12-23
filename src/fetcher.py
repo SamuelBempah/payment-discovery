@@ -1,4 +1,6 @@
 import queue
+import re
+import time
 import threading
 from urllib.parse import urlparse
 from urllib.robotparser import RobotFileParser
@@ -255,6 +257,39 @@ def _scroll_through(page):
         pass
 
 
+HEAVY = ("image", "media", "font")
+NOISE = re.compile(r"google-analytics|googletagmanager|doubleclick|facebook\.net|connect\.facebook|hotjar|clarity\.ms|segment\.(?:io|com)|mixpanel|fullstory|"
+                   r"intercom|crisp\.chat|tawk\.to|adservice|googlesyndication|criteo|taboola|outbrain|sentry\.io|newrelic|bat\.bing|tiktok\.com/i18n|snap(?:chat)?\.com/(?:p|tr)", re.I)
+STABLE_JS = "() => document.body ? document.body.innerText.length + '/' + document.getElementsByTagName('*').length : '0'"
+
+
+def _route(route):
+    """Pictures, fonts, video and tracking scripts add nothing the reader needs and are most of a page's load time."""
+    request = route.request
+    try:
+        if request.resource_type in HEAVY or NOISE.search(request.url):
+            return route.abort()
+        return route.continue_()
+    except Exception:
+        pass
+
+
+def _settle(page, limit_ms=4500):
+    """Wait until the page stops changing (text length and element count steady for ~400 ms), instead of fixed pauses."""
+    waited, last, steady = 0, None, 0
+    while waited < limit_ms:
+        try:
+            now = page.evaluate(STABLE_JS)
+        except Exception:
+            return
+        steady = steady + 1 if now == last else 0
+        if steady >= 2:
+            return
+        last = now
+        page.wait_for_timeout(200)
+        waited += 200
+
+
 def _render(browser, url, timeout):
     context = None
     if RENDER["mobile"]:
@@ -264,17 +299,36 @@ def _render(browser, url, timeout):
         except Exception:
             context = None
     page = (context or browser).new_page()
-    seen = []
+    seen, data_calls = [], []
+    try:
+        page.route("**/*", _route)
+        def keep_response(response):
+            try:
+                if len(data_calls) < 8 and response.request.resource_type in ("xhr", "fetch") and "json" in (response.headers.get("content-type") or ""):
+                    body = response.text()
+                    if 40 < len(body) < 200000:
+                        data_calls.append((response.url, body))
+            except Exception:
+                pass
+        page.on("response", keep_response)
+    except Exception:
+        pass
     try:
         page.on("request", lambda request: seen.append(request.url) if len(seen) < 600 else None)
     except Exception:
         pass
     try:
-        response = page.goto(url, timeout=timeout * 1000, wait_until="load")
-        try:  # single-page sites draw their content after the first load: let the network settle
-            page.wait_for_load_state("networkidle", timeout=5000)
+        try:
+            response = page.goto(url, timeout=timeout * 1000, wait_until="domcontentloaded")
+        except Exception as problem:  # a slow site: keep whatever has been drawn so far rather than lose the page
+            response = None
+            if "Timeout" not in str(problem) or not page.url or page.url == "about:blank":
+                raise
+        try:  # single-page sites draw their content after the first load: wait for it to settle
+            page.wait_for_load_state("load", timeout=4000)
         except Exception:
             pass
+        _settle(page)
         if RENDER["consent"]:
             try:
                 page.evaluate(CONSENT_JS)
@@ -293,9 +347,11 @@ def _render(browser, url, timeout):
                     page.wait_for_timeout(500)
             except Exception:
                 pass
-        page.wait_for_timeout(700)
+        _settle(page, 1500)
         html = page.content()
         extras = []
+        for call_url, body in data_calls:  # the data the page loaded for itself (product lists, prices, settings)
+            extras.append(f'<script type="application/json" data-xhr="{call_url[:200].replace(chr(34), "")}">{body.replace("</", "<\\/")}</script>')
         try:
             for shadow in page.evaluate(SHADOW_JS) or []:
                 extras.append(f'<div data-shadow-root="1">{shadow}</div>')
@@ -311,7 +367,7 @@ def _render(browser, url, timeout):
                     continue
         if extras:
             html = html.replace("</body>", "".join(extras) + "</body>") if "</body>" in html else html + "".join(extras)
-        return {"status": response.status if response else 0, "html": html, "url": page.url, "requests": seen}
+        return {"status": response.status if response else 200, "html": html, "url": page.url, "requests": seen}
     finally:
         try:
             page.close()
@@ -325,16 +381,7 @@ def page_picture(url, timeout=30, max_height=7000):
     """A picture of the whole page (for reading text that is drawn rather than typed). None when no browser is available."""
     if REMOTE["relay"] or not can_fetch(url):
         return None
-    box = queue.Queue(1)
-    with _renderer.lock:
-        if _renderer.thread is None or not _renderer.thread.is_alive():
-            _renderer.thread = threading.Thread(target=_renderer._loop, daemon=True)
-            _renderer.thread.start()
-        _renderer.jobs.put((url, timeout, box, "shot", max_height))
-    try:
-        got = box.get(timeout=timeout + 90)
-    except queue.Empty:
-        return None
+    got = _renderer.submit((url, timeout, queue.Queue(1), "shot", max_height), timeout + 90)
     return got.get("png")
 
 
@@ -361,25 +408,49 @@ def _shoot(browser, url, timeout, max_height):
             pass
 
 
+MAX_BROWSERS = 3
+RENDER_CACHE_SECONDS = 600
+
+
 class _Renderer:
-    """One hidden browser kept open between pages (it used to be started again for every page), closed after 45 idle seconds."""
+    """Hidden browsers kept open between pages: up to MAX_BROWSERS work through one shared queue in parallel (more are started only
+    while pages are waiting), each closes after 45 idle seconds, a crashed one is replaced and its page tried again once,
+    and a page rendered in the last ten minutes is served from memory."""
 
     def __init__(self):
         self.jobs = queue.Queue()
         self.lock = threading.Lock()
-        self.thread = None
+        self.workers = []
+        self.cache = {}
+        self.busy = 0
 
-    def render(self, url, timeout):
-        box = queue.Queue(1)
+    def _ensure_workers(self):
+        self.workers = [w for w in self.workers if w.is_alive()]
+        waiting = self.jobs.qsize()
+        if not self.workers or (waiting > 0 and len(self.workers) < MAX_BROWSERS and waiting + self.busy > len(self.workers)):
+            worker = threading.Thread(target=self._loop, daemon=True)
+            self.workers.append(worker)
+            worker.start()
+
+    def submit(self, job, wait):
+        box = job[2]
         with self.lock:
-            if self.thread is None or not self.thread.is_alive():
-                self.thread = threading.Thread(target=self._loop, daemon=True)
-                self.thread.start()
-            self.jobs.put((url, timeout, box))
+            self.jobs.put(job)
+            self._ensure_workers()
         try:
-            return box.get(timeout=timeout + 90)
+            return box.get(timeout=wait)
         except queue.Empty:
             return {"error": "Browser did not answer in time"}
+
+    def render(self, url, timeout):
+        key = (url, RENDER["scroll"], RENDER["expand"], RENDER["mobile"])
+        hit = self.cache.get(key)
+        if hit and time.time() - hit[0] < RENDER_CACHE_SECONDS:
+            return hit[1]
+        got = self.submit((url, timeout, queue.Queue(1)), timeout + 90)
+        if not got.get("error") and len(self.cache) < 200:
+            self.cache[key] = (time.time(), got)
+        return got
 
     def _loop(self):
         playwright = browser = None
@@ -387,25 +458,35 @@ class _Renderer:
             while True:
                 try:
                     job = self.jobs.get(timeout=45)
-                    url, timeout, box = job[:3]
                 except queue.Empty:
                     with self.lock:
                         if self.jobs.empty():
-                            self.thread = None
                             break
                     continue
+                url, timeout, box = job[:3]
+                with self.lock:
+                    self.busy += 1
                 try:
-                    if browser is None:
-                        playwright = sync_playwright().start()
-                        browser = launch_browser(playwright)
-                    box.put(_shoot(browser, url, timeout, job[4]) if len(job) > 3 and job[3] == "shot" else _render(browser, url, timeout))
-                except Exception as error:
-                    box.put({"error": str(error)[:160]})
-                    try:
-                        browser and browser.close()
-                    except Exception:
-                        pass
-                    browser = None
+                    for attempt in (1, 2):
+                        try:
+                            if browser is None:
+                                playwright = playwright or sync_playwright().start()
+                                browser = launch_browser(playwright)
+                            box.put(_shoot(browser, url, timeout, job[4]) if len(job) > 3 and job[3] == "shot" else _render(browser, url, timeout))
+                            break
+                        except Exception as error:
+                            crashed = any(w in str(error).lower() for w in ("closed", "crash", "disconnected", "target page"))
+                            try:
+                                browser and browser.close()
+                            except Exception:
+                                pass
+                            browser = None
+                            if attempt == 2 or not crashed:
+                                box.put({"error": str(error)[:160]})
+                                break
+                finally:
+                    with self.lock:
+                        self.busy -= 1
         finally:
             for closer in (lambda: browser and browser.close(), lambda: playwright and playwright.stop()):
                 try:
