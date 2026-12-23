@@ -133,7 +133,8 @@ def status():
     if provider() == "gemini":
         state = gemini.status()
         return {"connected": state["connected"], "email": state["label"], "provider": "gemini", "name": "Gemini",
-                "requests": state["requests"], "cached": state["cached"], **cogni_on}
+                "requests": state["requests"], "cached": state["cached"],
+                "research_model": state["research_model"], "fast_model": state["fast_model"], **cogni_on}
     return {"connected": bool(account), "email": account["email"] if account else "", "provider": "cogni", "name": "Cogni", **cogni_on}
 
 
@@ -514,7 +515,7 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
                 ask_fn=None):
     """Cogni researches the organisation, then TillScout re-checks every quote itself. Never raises."""
     outcome = {"used": False, "error": "", "note": "", "evidence": [], "provider_signals": [],
-               "unverified": [], "visited": [], "extra_pages": [], "mode": "deep"}
+               "unverified": [], "visited": [], "extra_pages": [], "mode": "deep", "provider": ai_name()}
     emit = progress or (lambda message: None)
     try:
         emit(f"{ai_name()} is starting a deep dive")

@@ -182,7 +182,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
                          unverified=review["unverified"], mode=review.get("mode", "deep"),
                          answer=review.get("answer", ""), reported=review.get("reported", 0),
                          visited=len(review.get("visited", [])),
-                         channel=review.get("channel", ""))
+                         channel=review.get("channel", ""), provider=review.get("provider", ""))
 
     rows = summarise(evidence, company_domain)
     channel, channel_source, channel_basis = classify_channel(rows), "methods", []

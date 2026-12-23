@@ -98,7 +98,68 @@ def set_models(research=None, fast=None):
 
 
 def model_for(kind):
-    return STATE["models"].get(kind) or DEFAULT_MODELS[kind]
+    return STATE["models"].get(kind) or _read().get("auto", {}).get(kind) or DEFAULT_MODELS[kind]
+
+
+SKIP = re.compile(r"preview|exp|image|tts|live|audio|thinking|robotics|computer|embedding|aqa|learnlm|gemma|vision|customtools|-\d{2}-\d{2}|-00\d", re.I)
+
+
+def rank_models(names):
+    """The usable Flash and Flash-Lite models, newest stable first: {"research": [...], "fast": [...]}.
+    Flash models are the ones with a free tier; Pro models are left out because free keys often get no quota on them."""
+    flash, lite = [], []
+    for name in names:
+        low = name.lower()
+        if not low.startswith("gemini") or SKIP.search(low):
+            continue
+        match = re.fullmatch(r"gemini-(\d+(?:\.\d+)?)-flash(-lite)?(?:-\d+)?", low)
+        if match:
+            (lite if match.group(2) else flash).append((float(match.group(1)), name))
+        elif low == "gemini-flash-latest":
+            flash.append((0.5, name))
+        elif low == "gemini-flash-lite-latest":
+            lite.append((0.5, name))
+    order = lambda items: [n for _, n in sorted(items, key=lambda t: (-t[0], len(t[1])))]  # noqa: E731
+    return {"research": order(flash), "fast": order(lite) or order(flash)}
+
+
+def _probe(key, model, post=None):
+    """True when the model answers (or exists but is only rate-limited). One tiny request."""
+    body = {"contents": [{"role": "user", "parts": [{"text": "Reply with the word OK."}]}],
+            "generationConfig": {"maxOutputTokens": 16, "temperature": 0}}
+    if "2.5" in model:
+        body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 0}
+    try:
+        reply = (post or httpx.post)(f"{BASE}/models/{model}:generateContent", json=body, headers=_headers(key), timeout=30)
+    except httpx.HTTPError:
+        return False
+    return reply.status_code in (200, 429)
+
+
+def resolve_models(key=None, names=None, post=None):
+    """Pick the best free model for each job from what this key can use, test it, and remember the choice."""
+    key = key or load_key()
+    if names is None:
+        try:
+            reply = httpx.get(f"{BASE}/models", params={"pageSize": 200}, headers={"x-goog-api-key": key}, timeout=20)
+        except httpx.HTTPError:
+            return {}
+        if reply.status_code != 200:
+            return {}
+        names = [m.get("name", "").replace("models/", "") for m in reply.json().get("models", [])
+                 if "generateContent" in (m.get("supportedGenerationMethods") or [])]
+    ranked = rank_models(names)
+    chosen = {}
+    for kind in ("research", "fast"):
+        for candidate in ranked[kind][:4]:
+            if _probe(key, candidate, post):
+                chosen[kind] = candidate
+                break
+    if chosen:
+        data = _read()
+        data["auto"] = {**data.get("auto", {}), **chosen}
+        _write(data)
+    return chosen
 
 
 def _mask(key):
@@ -189,7 +250,7 @@ def _explain(reply):
             return "Today's free Gemini limit is used up. It resets at midnight Pacific time (about 8am in Ghana), or add billing to the key in Google AI Studio."
         return "Gemini is busy (free per-minute limit)."
     if code == 404:
-        return "That Gemini model is not available to this key. Pick another model in Settings."
+        return "No Gemini model that works with this key was found. Check the key at aistudio.google.com or type a model name in Settings."
     if code >= 500:
         return "Google's Gemini service had a problem. Try again in a moment."
     return ("Gemini refused the request: " + message[:160]) if message else f"Gemini answered with status {code}."
@@ -220,18 +281,19 @@ def _generate(kind, parts, tools=None, system=None, timeout=90, progress=None, s
     key = load_key()
     if not key:
         raise GeminiError("Gemini is not set up. Paste your Google AI Studio key in Settings.")
-    model = model_for(kind)
-    body = {"contents": [{"role": "user", "parts": parts}],
-            "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens}}
-    if "2.5" in model:  # keep thinking small: it uses output tokens and time, not accuracy we need here
-        body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 1024 if kind == "research" else 0}
-    if tools:
-        body["tools"] = tools
-    if system:
-        body["systemInstruction"] = {"parts": [{"text": system}]}
     post = post or httpx.post
-    url = f"{BASE}/models/{model}:generateContent"
+    healed = False
     for attempt in range(MAX_RETRIES + 1):
+        model = model_for(kind)
+        body = {"contents": [{"role": "user", "parts": parts}],
+                "generationConfig": {"temperature": 0.2, "maxOutputTokens": max_tokens}}
+        if "2.5" in model:  # keep thinking small: it uses output tokens and time, not accuracy we need here
+            body["generationConfig"]["thinkingConfig"] = {"thinkingBudget": 1024 if kind == "research" else 0}
+        if tools:
+            body["tools"] = tools
+        if system:
+            body["systemInstruction"] = {"parts": [{"text": system}]}
+        url = f"{BASE}/models/{model}:generateContent"
         if should_stop and should_stop():
             raise GeminiError("Stopped.")
         _pace(kind, sleep, now)
@@ -244,6 +306,16 @@ def _generate(kind, parts, tools=None, system=None, timeout=90, progress=None, s
         _count(searched=bool(tools))
         if reply.status_code == 200:
             return reply.json()
+        if reply.status_code == 404 and not healed:  # the model name is wrong for this key: choose again from what it can use
+            healed = True
+            STATE["models"].pop(kind, None)
+            data = _read()
+            data.pop("auto", None)
+            _write(data)
+            if resolve_models(key).get(kind) and model_for(kind) != model:
+                if progress:
+                    progress(f"Gemini: switching to {model_for(kind)}")
+                continue
         wait = _retry_after(reply)
         if reply.status_code == 429 and attempt < MAX_RETRIES and wait and wait <= MAX_WAIT and "PerDay" not in reply.text:
             if progress:
@@ -310,7 +382,11 @@ def connect(key):
              if "generateContent" in (m.get("supportedGenerationMethods") or [])]
     STATE["available"] = names
     save_key(key)
-    return {"models": [n for n in names if n.startswith("gemini")][:40]}
+    data = _read()
+    data.pop("auto", None)  # a new key may have different models
+    _write(data)
+    chosen = resolve_models(key, names)
+    return {"models": [n for n in names if n.startswith("gemini")][:40], "chosen": chosen}
 
 
 def ask(prompt, timeout=60, kind="fast", progress=None, should_stop=None):

@@ -114,3 +114,34 @@ def test_newer_and_messy_key_formats_are_accepted(monkeypatch):
     monkeypatch.setattr(httpx, "get", get)
     gemini.connect('  "AQ.Ab8RN6' + "k" * 40 + '_-"\n')
     assert sent["key"] == "AQ.Ab8RN6" + "k" * 40 + "_-"
+
+
+def test_best_free_models_are_ranked_newest_stable_flash_first():
+    names = ["gemini-2.5-pro", "gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-3-flash-preview",
+             "gemini-2.5-flash-image", "gemini-2.0-flash-lite", "gemini-2.5-flash-preview-tts", "gemini-flash-latest", "embedding-001"]
+    ranked = gemini.rank_models(names)
+    assert ranked["research"][0] == "gemini-2.5-flash" and "gemini-2.5-pro" not in ranked["research"]
+    assert "gemini-3-flash-preview" not in ranked["research"] and "gemini-2.5-flash-image" not in ranked["research"]
+    assert ranked["fast"][0] == "gemini-2.5-flash-lite"
+
+
+def test_resolve_models_probes_and_remembers(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza" + "m" * 35)
+    tried = []
+
+    def post(url, json=None, headers=None, timeout=0):
+        tried.append(url)
+        return Reply(404 if "2.5-flash:" in url else 200, {})
+    chosen = gemini.resolve_models(names=["gemini-2.5-flash", "gemini-2.0-flash", "gemini-2.5-flash-lite"], post=post)
+    assert chosen == {"research": "gemini-2.0-flash", "fast": "gemini-2.5-flash-lite"}
+    assert gemini.model_for("research") == "gemini-2.0-flash"
+
+
+def test_a_wrong_model_name_heals_itself(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza" + "h" * 35)
+    gemini.set_models("gemini-9-imaginary", "")
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: Reply(200, {"models": [{"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]},
+                                                                                 {"name": "models/gemini-2.5-flash-lite", "supportedGenerationMethods": ["generateContent"]}]}))
+    monkeypatch.setattr(httpx, "post", lambda url, **k: Reply(404 if "imaginary" in url else 200, answer("fine")))
+    text, _ = gemini.research("question", 1, sleep=lambda s: None)
+    assert text == "fine" and gemini.model_for("research") == "gemini-2.5-flash"

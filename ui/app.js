@@ -429,12 +429,12 @@ function renderResult(result) {
   if (result.ai && (result.ai.used || result.ai.error)) {
     const ai = result.ai;
     root.append(h("div", { class: "card ai-card" },
-      h("h3", {}, "AI review", h("span", { class: "ai-tag mono", text: "COGNI" })),
+      h("h3", {}, "AI review", h("span", { class: "ai-tag mono", text: (ai.provider || "AI").toUpperCase() })),
       ai.used
         ? h("p", { class: "muted", text: (ai.added_methods + ai.added_providers
             ? "Cogni's " + (ai.mode === "quick" ? "quick review" : "deep dive (" + (ai.visited || 0) + " pages read)") + " found " + ai.added_methods + " more method(s) and " + ai.added_providers + " more provider(s). Each cites a page; those TillScout could re-open and check are confirmed, the rest are marked unconfirmed."
             : "Cogni read " + (ai.visited || 0) + " page(s) and found no payment method stated on the site.") + (ai.note ? " " + ai.note : "") })
-        : h("p", { class: "muted", text: "The Cogni review did not finish: " + ai.error }),
+        : h("p", { class: "muted", text: "The " + (ai.provider || "AI") + " review did not finish: " + ai.error }),
       ai.answer ? h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni reported (" + (ai.reported || 0) + " findings)" }),
         h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: ai.answer })) : null,
       (ai.unverified || []).length ? h("div", { class: "ai-sug" },
@@ -611,7 +611,7 @@ async function refreshAi() {
   $("#gem-form").hidden = !!state.gemini_connected;
   $("#gem-forget").hidden = !state.gemini_connected;
   $("#gem-status").textContent = state.gemini_connected
-    ? (state.provider === "gemini" ? "In use: " : "Saved: ") + (state.provider === "gemini" ? state.email : "a Gemini key") + (state.provider === "gemini" ? ". Requests today: " + (state.requests || 0) + " (" + (state.cached || 0) + " answered from memory)." : ". Cogni is selected.")
+    ? (state.provider === "gemini" ? "In use: " : "Saved: ") + (state.provider === "gemini" ? state.email : "a Gemini key") + (state.provider === "gemini" ? ". Requests today: " + (state.requests || 0) + " (" + (state.cached || 0) + " answered from memory). Models: " + (state.research_model || "auto") + " for research, " + (state.fast_model || "auto") + " for quick jobs." : ". Cogni is selected.")
     : "No key saved. Cogni is used if it is connected.";
 }
 
