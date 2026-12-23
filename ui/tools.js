@@ -310,6 +310,8 @@ window.Tools = (() => {
 
   let picked = null;
   function wire() {
+    const fromCrawler = document.getElementById("scan-bulk");
+    if (fromCrawler) fromCrawler.addEventListener("click", () => { $("#bulk-payments").checked = true; document.querySelector('.nav-btn[data-view="bulk"]').click(); });
     $("#bulk-pick").addEventListener("click", async (e) => {
       const out = await withBusy(e.currentTarget, "Reading…", () => api().pick_sites_file());
       if (!out.ok) { if (!out.cancelled) toast(out.error || "Could not read that file."); return; }

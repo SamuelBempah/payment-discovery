@@ -77,6 +77,7 @@
           <button class="btn btn-signal btn-lg" type="submit">Find website</button>
         </form>
         <button id="toggle-manual" class="link-btn" type="button">I already know the website</button>
+        <div class="row-actions"><button id="scan-bulk" class="btn btn-ghost" type="button">Crawl a whole list for payments (.txt, Excel or CSV)&hellip;</button></div>
         <div id="manual-wrap" class="manual" hidden>
           <input id="manual-url" class="input" type="text" placeholder="https://www.example.com" spellcheck="false">
         </div>
@@ -136,7 +137,7 @@
             <span class="muted" id="bulk-file">Excel (.xlsx), CSV or a .txt file, one website or company name per line. A name with no website is searched for.</span>
           </div>
           <div id="bulk-preview" class="tool-preview" hidden></div>
-          <label class="check"><input id="bulk-payments" type="checkbox"><span>Also check how each site collects payment <em class="muted">(slower)</em></span></label>
+          <label class="check"><input id="bulk-payments" type="checkbox" checked><span>Crawl each site for how it collects payment <em class="muted">(untick for registration and hosting details only, which is faster)</em></span></label>
           <div class="row-actions"><button id="bulk-go" class="btn btn-signal" type="button" disabled>Start</button></div>
         </div>
         <h3 class="tool-h">Previous lists</h3>
