@@ -1123,3 +1123,31 @@ def test_browser_skips_heavy_and_tracking_requests_and_caches(monkeypatch):
     renderer.render("https://a.test/", 5)
     renderer.render("https://a.test/", 5)
     assert len(calls) == 1
+
+
+def test_certainty_levels_and_store_probes():
+    from src import verify
+    ev = [{"category": "Mobile money", "term": "MTN MoMo", "page": "https://s.test/checkout", "source": "checkout test", "how": "checkout test"},
+          {"category": "Cards", "term": "Visa", "page": "https://s.test/", "source": "company website", "how": "logos"},
+          {"category": "Cash and physical", "term": "cash", "page": "https://s.test/about", "source": "company website", "how": "wording"},
+          {"category": "Bank transfer", "term": "bank transfer", "page": "https://other.test/", "source": "search", "how": "wording"}]
+    got = verify.method_certainty(ev)
+    assert [got[k]["level"] for k in [("Mobile money", "MTN MoMo"), ("Cards", "Visa"), ("Cash and physical", "cash"), ("Bank transfer", "bank transfer")]] == ["Confirmed", "Confirmed", "Stated", "Reported by others"]
+    assert verify.channel_certainty("methods", [], got, {}, {})["level"] == "Confirmed"
+    only_stated = {("a", "b"): {"level": "Stated", "why": ""}}
+    assert verify.channel_certainty("methods", [], only_stated, {}, {})["level"] == "Stated"
+    guess = verify.channel_certainty("inferred", [], {}, {"selling": False, "facts": []}, {"added": False})
+    assert guess["level"] == "Not confirmed" and guess["next"]
+    text = {"https://s.test/products.json?limit=3": '{"products":[{"title":"Phone","variants":[{"price":"500.00"}]}]}'}
+    probe = verify.store_probes("https://s.test/", "Shopify", lambda url: text.get(url, ""))
+    assert probe["selling"] and "Phone" in probe["facts"][0]["quote"]
+    assert verify.channel_certainty("inferred", [], {}, probe, {"added": False})["level"].startswith("Confirmed (sells")
+
+
+def test_bulk_reads_names_and_sites_in_every_file_kind(tmp_path):
+    from src import bulk
+    path = tmp_path / "mix.txt"
+    path.write_text("Kofi Shop - kofishop.com\nAma Ltd\nwww.yaw.com.gh\nhello@bar.com\n", encoding="utf-8")
+    found = bulk.read_entries(str(path))
+    assert [(s["domain"], s["name"]) for s in found["sites"]] == [("kofishop.com", "Kofi Shop"), ("yaw.com.gh", "")]
+    assert [n["name"] for n in found["names"]] == ["Ama Ltd", "hello@bar.com"] or [n["name"] for n in found["names"]] == ["Ama Ltd"]

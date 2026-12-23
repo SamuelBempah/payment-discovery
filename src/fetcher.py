@@ -385,6 +385,75 @@ def page_picture(url, timeout=30, max_height=7000):
     return got.get("png")
 
 
+ADD_JS = """() => {
+  const bad = /place order|pay now|complete (order|purchase)|confirm (order|payment)|submit|sign ?up|subscribe|newsletter|log ?in|register/i;
+  const good = /add to (cart|bag|basket|trolley)|buy now|add item|order now|add$/i;
+  const nodes = [...document.querySelectorAll('button, a, input[type=submit], input[type=button], [role=button]')];
+  const pick = nodes.find(n => { const t = (n.innerText || n.value || n.getAttribute('aria-label') || '').trim(); return t && t.length < 40 && good.test(t) && !bad.test(t) && n.offsetParent !== null; });
+  if (!pick) return false; pick.click(); return true;
+}"""
+PAY_JS = """() => [...document.querySelectorAll('input[type=radio], input[type=checkbox]')].filter(i => /pay|gateway|method/i.test(i.name + i.id)).map(i => {
+  const l = (i.labels && i.labels[0]) ? i.labels[0].innerText : (i.parentElement ? i.parentElement.innerText : ''); return l.trim().slice(0, 200); }).filter(Boolean)"""
+WALK_PATHS = ("/cart", "/basket", "/checkout", "/cart/", "/checkout/")
+
+
+def _walk(browser, url, timeout):
+    """Act like a shopper up to the payment step: add one item to the basket, then read the cart and checkout pages.
+    It never fills in a detail, never presses pay or place order, and the basket is discarded with the browser page."""
+    from urllib.parse import urljoin
+    context = browser.new_context()
+    page = context.new_page()
+    page.route("**/*", _route)
+    out = {"pages": [], "added": False, "options": []}
+    try:
+        page.goto(url, timeout=timeout * 1000, wait_until="domcontentloaded")
+        _settle(page, 3000)
+        out["added"] = bool(page.evaluate(ADD_JS))
+        if not out["added"]:  # a shop front: open the first product and try there
+            link = page.evaluate("() => { const a = [...document.querySelectorAll('a[href*=\"/product\"], a[href*=\"/products/\"], li.product a')][0]; return a ? a.href : ''; }")
+            if link:
+                try:
+                    page.goto(link, timeout=timeout * 1000, wait_until="domcontentloaded")
+                    _settle(page, 3000)
+                    out["added"] = bool(page.evaluate(ADD_JS))
+                except Exception:
+                    pass
+        page.wait_for_timeout(800)
+        for path in WALK_PATHS:
+            try:
+                page.goto(urljoin(url, path), timeout=timeout * 1000, wait_until="domcontentloaded")
+            except Exception:
+                continue
+            _settle(page, 3000)
+            html = page.content()
+            for frame in page.frames[1:4]:
+                try:
+                    html += f'<div data-frame-url="{frame.url[:150]}">' + frame.evaluate("document.body ? document.body.innerHTML.slice(0, 80000) : ''") + "</div>"
+                except Exception:
+                    continue
+            try:
+                out["options"] += page.evaluate(PAY_JS)
+            except Exception:
+                pass
+            out["pages"].append({"url": page.url, "html": html})
+        out["options"] = list(dict.fromkeys(out["options"]))
+        return out
+    finally:
+        try:
+            page.close()
+            context.close()
+        except Exception:
+            pass
+
+
+def checkout_walk(url, timeout=25):
+    """Pages a shopper sees on the way to paying (cart, checkout) plus the payment options listed there. Empty when no browser or a remote computer is in use."""
+    if REMOTE["relay"] or not can_fetch(url):
+        return {"pages": [], "added": False, "options": []}
+    got = _renderer.submit((url, timeout, queue.Queue(1), "walk"), timeout * 4 + 60)
+    return got if "pages" in got else {"pages": [], "added": False, "options": [], "error": got.get("error", "")}
+
+
 def _shoot(browser, url, timeout, max_height):
     page = browser.new_page(viewport={"width": 1280, "height": 900})
     try:
@@ -472,7 +541,8 @@ class _Renderer:
                             if browser is None:
                                 playwright = playwright or sync_playwright().start()
                                 browser = launch_browser(playwright)
-                            box.put(_shoot(browser, url, timeout, job[4]) if len(job) > 3 and job[3] == "shot" else _render(browser, url, timeout))
+                            kind = job[3] if len(job) > 3 else ""
+                            box.put(_shoot(browser, url, timeout, job[4]) if kind == "shot" else _walk(browser, url, timeout) if kind == "walk" else _render(browser, url, timeout))
                             break
                         except Exception as error:
                             crashed = any(w in str(error).lower() for w in ("closed", "crash", "disconnected", "target page"))

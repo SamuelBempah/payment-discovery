@@ -317,6 +317,7 @@ function methodBlock(method, evidence) {
     h("summary", {},
       h("span", { class: "m-name", text: method.term }),
       h("span", { class: "m-src", text: pageCount + (pageCount === 1 ? " source" : " sources") }),
+      method.certainty ? h("span", { class: "ai-tag mono", title: method.certainty_why || "", text: method.certainty.toUpperCase() }) : null,
       meter(method.confidence),
       h("span", { class: "chev", text: "›" })),
     h("div", { class: "ev" },
@@ -391,11 +392,16 @@ function renderResult(result) {
     tile("Pages read", String(companyPages)),
     tile("Search sources", String(searchPages))));
 
-  if (result.channel_source && result.channel_source !== "methods" && (result.channel_basis || []).length) {
+  const cc = result.channel_certainty;
+  if (cc) {
     root.append(h("div", { class: "card" },
-      h("h3", {}, "Why " + result.channel, h("span", { class: "ai-tag mono", text: "INFERRED" })),
-      h("p", { class: "muted", text: "The site states no payment method, so this is a low-confidence reading of how the business describes itself, not a confirmed payment method." }),
-      result.channel_basis.map((b) => h("div", {}, h("b", { text: b.cue }), h("span", { class: "mono muted", text: b.quote ? "  “" + b.quote + "”" : "" })))));
+      h("h3", {}, "How sure is this? ", h("span", { class: "ai-tag mono", text: cc.level.toUpperCase() })),
+      (cc.reasons || []).map((r) => h("div", { class: "muted", text: "• " + r })),
+      (result.store_facts || []).map((f) => h("div", {}, h("b", { text: f.what }), h("span", { class: "mono muted", text: f.quote ? "  " + f.quote : "" }))),
+      (result.checkout_options || []).length ? h("div", {}, h("b", { text: "Listed on the checkout: " }), (result.checkout_options || []).join(", ")) : null,
+      result.channel_source === "inferred" ? h("p", { class: "muted", text: "The channel (" + result.channel + ") is read from how the business describes itself: " }) : null,
+      result.channel_source === "inferred" ? (result.channel_basis || []).map((b) => h("div", {}, h("b", { text: b.cue }), h("span", { class: "mono muted", text: b.quote ? "  “" + b.quote + "”" : "" }))) : null,
+      cc.next ? h("p", { class: "muted", text: "Next step: " + cc.next }) : null));
   }
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Payment methods" }),
     h("span", { text: "Open a method to see the evidence" })));

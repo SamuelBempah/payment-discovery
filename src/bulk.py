@@ -65,11 +65,18 @@ def read_sites(path, limit=MAX_SITES):
         text = _site_text(cells[url_col]) if url_col is not None and url_col < len(cells) else ""
         if not text:
             text = next((_site_text(c) for c in cells if _site_text(c)), "")
+        embedded = ""
+        if not text:  # "Kofi Shop - kofishop.com": a website written inside a longer cell
+            for cell in cells:
+                found = None if "@" in cell else TXT_SITE.search(cell)
+                if found and domaininfo.registered_domain(found.group(0)):
+                    text, embedded = found.group(0), cell.replace(found.group(0), "").strip(" -–—:,;|()[]")
+                    break
         domain = domaininfo.registered_domain(text)
         if not domain:
             skipped += 1
             continue
-        name = cells[name_col] if name_col is not None and name_col < len(cells) else ""
+        name = cells[name_col] if name_col is not None and name_col < len(cells) else embedded
         if not name:
             name = next((c for c in cells if c and not _site_text(c)), "")
         if domain in seen:
@@ -105,7 +112,7 @@ def read_entries(path, limit=MAX_SITES):
         candidates = []
         for row in rows:
             cells = [str(c).strip() for c in row]
-            if any(_site_text(c) for c in cells):
+            if any(_site_text(c) or ("@" not in c and TXT_SITE.search(c) and domaininfo.registered_domain(TXT_SITE.search(c).group(0))) for c in cells):
                 continue
             text = cells[name_col] if name_col is not None and name_col < len(cells) else next((c for c in cells if c and not c.replace(".", "").isdigit()), "")
             candidates.append(text)
@@ -114,7 +121,8 @@ def read_entries(path, limit=MAX_SITES):
         candidates = []
         for line in raw.splitlines():
             line = line.strip()
-            if line and not TXT_SITE.search(line):
+            found = None if "@" in line else TXT_SITE.search(line)
+            if line and not (found and domaininfo.registered_domain(found.group(0))):
                 candidates.append(line.strip(" ,;|\t"))
     for text in candidates:
         text = " ".join(text.split())[:120]
@@ -202,7 +210,7 @@ def unresolved_row(entry):
 
 
 def summarise_payments(result):
-    return {"channel": result.get("channel", ""), "methods": [m["term"] for m in result.get("methods", [])],
+    return {"channel": result.get("channel_label") or result.get("channel", ""), "certainty": (result.get("channel_certainty") or {}).get("level", ""), "methods": [m["term"] for m in result.get("methods", [])],
             "providers": [p["provider"] for p in result.get("providers", [])], "status": result.get("status", "")}
 
 

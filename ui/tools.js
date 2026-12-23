@@ -319,7 +319,7 @@ window.Tools = (() => {
       $("#bulk-file").textContent = out.file;
       const box = $("#bulk-preview");
       box.hidden = false;
-      box.replaceChildren(h("div", {}, h("b", { text: out.count + " websites" }), " found in " + out.rows_read + " rows" + (out.skipped ? " (" + out.skipped + " rows had no website)" : "") + ". First few: " +
+      box.replaceChildren(h("div", {}, h("b", { text: out.count + " websites" + (out.names ? " and " + out.names + " company names" : "") }), " found in " + out.rows_read + " rows" + (out.skipped ? " (" + out.skipped + " rows had no website)" : "") + ". First few: " +
         out.preview.map((p) => p.domain).join(", ") + (out.count > out.preview.length ? "…" : "")),
         out.names ? h("div", { class: "muted", text: out.names + " company names have no website in the file; TillScout will find each one's website first (" + out.name_preview.join(", ") + (out.names > out.name_preview.length ? "…" : "") + "). Matches it is not sure of are marked 'check'." }) : null);
       $("#bulk-go").disabled = false;

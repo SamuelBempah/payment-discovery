@@ -5,10 +5,10 @@ from urllib.parse import urljoin
 
 import tldextract
 
-from . import ocr, signals, social, socialpages
+from . import ocr, signals, social, socialpages, verify
 from .discover import common_urls, forwarding_address, find_links, rank_links, sitemap_addresses, sitemap_links
 from .extract import load_keywords
-from .fetcher import get_page, page_picture, requests_made
+from .fetcher import checkout_walk, get_page, page_picture, requests_made
 from .providers import find_provider_signals, load_providers, summarise_providers
 from .find_website import confident_match, rank_candidates, search_payment_snippets, search_websites, tidy_name
 from .score import classify_channel, infer_channel, summarise
@@ -37,9 +37,9 @@ def _fetch_bytes(url):
 
 
 # what to read: the Settings "reading depth" picks a set of these
-DEFAULT_OPTIONS = {"skip_words": [], "extra_paths": [], "scripts": True, "network": True, "social": True, "images": False, "pictures": False, "follow_redirects": True, "hidden_pages": True}
+DEFAULT_OPTIONS = {"skip_words": [], "extra_paths": [], "scripts": True, "network": True, "social": True, "verify": True, "images": False, "pictures": False, "follow_redirects": True, "hidden_pages": True}
 DEPTHS = {
-    "quick": {"scripts": False, "network": False, "social": False, "images": False, "pictures": False, "hidden_pages": False},
+    "quick": {"scripts": False, "network": False, "social": False, "verify": False, "images": False, "pictures": False, "hidden_pages": False},
     "standard": {"scripts": True, "network": True, "social": True, "images": False, "pictures": False, "hidden_pages": True},
     "thorough": {"scripts": True, "network": True, "social": True, "images": True, "pictures": True, "hidden_pages": True},
 }
@@ -268,7 +268,33 @@ def investigate(company_name, website, progress=None, should_stop=None,
     provider_rows = summarise_providers(provider_evidence, providers, company_domain)
     coverage = dict(analysis["coverage"], documents_read=len(extra_docs), skipped=len(skipped), pictures_read=len(picture_pages))
 
+    probes, walked = {"selling": False, "facts": []}, {"pages": [], "added": False, "options": []}
     rows = summarise(evidence, company_domain)
+    certainty = verify.method_certainty(evidence, company_domain)
+    if status == "ok" and options["verify"] and not stopped() and "Confirmed" not in {c["level"] for c in certainty.values()}:
+        step("score", "Checking the site's own shop data and checkout to be sure of the payment method", 93)
+        platform = analysis["commerce"].get("platform") or ""
+        probes = verify.store_probes(home["url"], platform, _fetch_text)
+        looks_like_shop = probes["selling"] or platform in SHOP_PLATFORMS or analysis["commerce"]["online"] or analysis["commerce"]["channels"]
+        if use_browser and looks_like_shop and not stopped():
+            step("score", "Adding an item to the basket and reading the checkout (nothing is bought or submitted)", 94)
+            walked = checkout_walk(home["url"])
+            walk_pages = [dict(p, source="checkout test", kind="checkout") for p in walked["pages"] if p.get("html")]
+            if walked["options"]:
+                from html import escape
+                walk_pages.append({"url": home["url"] + "#checkout-options", "source": "checkout test", "kind": "checkout",
+                                   "html": "<html><body>" + "".join(f"<p>{escape(o)}</p>" for o in walked["options"]) + "</body></html>"})
+            if walk_pages:
+                more = signals.analyse(walk_pages, keywords)
+                for found in more["evidence"]:
+                    found["source"], found["how"] = "checkout test", "checkout test"
+                evidence.extend(more["evidence"])
+                provider_evidence.extend(more["provider_signals"])
+                pages.extend(walk_pages)
+                rows = summarise(evidence, company_domain)
+                certainty = verify.method_certainty(evidence, company_domain)
+                provider_rows = summarise_providers(provider_evidence, providers, company_domain)
+        analysis["coverage"]["checkout_read"] = len(walked["pages"])
     channel, channel_source, channel_basis = classify_channel(rows), "methods", []
     commerce = analysis["commerce"]
     if channel == "Undetermined":
@@ -281,6 +307,10 @@ def investigate(company_name, website, progress=None, should_stop=None,
         if online or physical:
             channel = "Both" if online and physical else "Online" if online else "Physical"
             channel_source, channel_basis = "inferred", basis[:8]
+    for row in rows:
+        info = certainty.get((row["category"], row["term"]))
+        row["certainty"], row["certainty_why"] = (info["level"], info["why"]) if info else ("Stated", "")
+    channel_check = verify.channel_certainty(channel_source, rows, certainty, probes, walked)
     business = None
     if profiler:
         step("profile", "Building the business profile: owner, locations, contacts, residency", 96)
@@ -309,9 +339,12 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "status": status,
         "blocked_reason": blocked_reason,
         "channel": channel,
-        "channel_label": channel + (" (inferred)" if channel_source == "inferred" else ""),
+        "channel_label": channel + ("" if channel_check["level"].startswith("Confirmed") or channel == "Undetermined" else " (" + channel_check["level"].lower() + ")"),
         "channel_source": channel_source,
         "channel_basis": channel_basis,
+        "channel_certainty": channel_check,
+        "store_facts": probes["facts"],
+        "checkout_options": walked["options"],
         "methods": rows,
         "evidence": evidence,
         "providers": provider_rows,
