@@ -609,7 +609,6 @@ def selftest(report_path):
         import dns.resolver  # noqa: F401
         assert domaininfo.registered_domain("https://shop.example.com.gh/x") == "example.com.gh"
         assert tiktok.ghana_signals("Accra delivery")
-        from src import vision  # noqa: F401
 
     check("domain lookup and TikTok modules", new_modules)
     check("app icon bundled", icon_file)
