@@ -122,3 +122,13 @@ trace, reviews and old-copy checks run side by side. Requests to one site are st
 - **Crawler** (and Website list) answers one question: does this organisation take payment online, physically, or both, and with which methods and providers. When the site states no method, the channel is shown as an inferred reading (for example "Online (inferred)") with the quotes behind it, or Cogni's own verdict when it gives one.
 - **Prospects** runs the full-fledged crawl: owner and directors, locations, contacts, registry checks, residency and the deep trace.
 - Every network part (pages, look-ups, search, DNS over HTTPS, screenshots, the registry form, TikTok) goes through the computer chosen in Settings when the network blocks you, or always if you set it so. The Cogni cloud API, TLS certificate and WHOIS (port 43) checks are called directly and cannot be routed.
+
+## AI helper: Google Gemini (free key) or Cogni
+
+Settings > "AI helper: Google Gemini" takes a free Google AI Studio key (aistudio.google.com/apikey). The key is checked with Google,
+then stored protected for the Windows user (DPAPI) and sent only to Google in a header. Never commit a key to this repository.
+With a key saved and "Automatic" selected, Gemini does everything Cogni did: payment deep dive, finding a website, business and person
+profiles, prospect reports and reading screenshots (Cogni is used only when there is no Gemini key, or when chosen). Gemini searches Google and
+reads pages in one request; TillScout still re-opens each cited page and checks the quotes.
+Cost control: a cheap model for small jobs and a stronger one for research (changeable in Settings), a pause between requests, patient
+retries on the per-minute limit, answers remembered for 24 hours, and a counter of today's requests.

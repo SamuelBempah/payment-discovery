@@ -105,9 +105,36 @@ def forget_account():
         pass
 
 
+PROVIDER = {"choice": "auto"}  # "auto" (Gemini when a key is saved, else Cogni) | "gemini" | "cogni"
+
+
+def set_provider(choice):
+    PROVIDER["choice"] = choice if choice in ("auto", "gemini", "cogni") else "auto"
+
+
+def provider():
+    """The AI actually used right now: "gemini" or "cogni"."""
+    from . import gemini
+    choice = PROVIDER["choice"]
+    if choice == "gemini" or (choice == "auto" and gemini.has_key()):
+        return "gemini"
+    return "cogni"
+
+
+def ai_name():
+    return "Gemini" if provider() == "gemini" else "Cogni"
+
+
 def status():
+    from . import gemini
     account = load_account()
-    return {"connected": bool(account), "email": account["email"] if account else ""}
+    cogni_on = {"cogni_connected": bool(account), "cogni_email": account["email"] if account else "",
+                "gemini_connected": gemini.has_key()}
+    if provider() == "gemini":
+        state = gemini.status()
+        return {"connected": state["connected"], "email": state["label"], "provider": "gemini", "name": "Gemini",
+                "requests": state["requests"], "cached": state["cached"], **cogni_on}
+    return {"connected": bool(account), "email": account["email"] if account else "", "provider": "cogni", "name": "Cogni", **cogni_on}
 
 
 # ---------------------------------------------------------------- sign-in
@@ -162,6 +189,9 @@ def _id_token():
 # ---------------------------------------------------------------- asking Cogni
 def ask(prompt, timeout=TIMEOUT_SECONDS):
     """One streamed question, no devices, no tools. Returns the full text of the answer."""
+    if provider() == "gemini":
+        from . import gemini
+        return gemini.ask(prompt)
     token = _id_token()
     body = {"action": "chat", "messages": [{"role": "user", "content": prompt}], "devices": []}
     text = ""
@@ -408,6 +438,9 @@ def _with_device(prompt):
 
 def run_deep_dive(prompt, minutes, progress=None, should_stop=None, home=None, sleep=time.sleep, now=time.time):
     """Start a Cogni research run, follow its steps, return (final_text, visited_urls)."""
+    if home is None and provider() == "gemini":
+        from . import gemini
+        return gemini.research(prompt, minutes, progress=progress, should_stop=should_stop)
     home = home or _home
     prompt = _with_device(prompt)
     started = home("chat_send", {"messages": [{"role": "user", "content": prompt}], "maxSteps": DEEP_STEPS,
@@ -484,7 +517,7 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
                "unverified": [], "visited": [], "extra_pages": [], "mode": "deep"}
     emit = progress or (lambda message: None)
     try:
-        emit("Cogni is starting a deep dive")
+        emit(f"{ai_name()} is starting a deep dive")
         text, visited = run_deep_dive(build_deep_prompt(company, website, found_summary), minutes,
                                       progress=emit, should_stop=should_stop, home=home, sleep=sleep, now=now)
         outcome["visited"] = visited
@@ -494,7 +527,7 @@ def deep_review(company, website, pages, categories, company_domain, progress=No
         except CogniError:
             answer = _reformat(text, visited, categories, ask_fn)
     except CogniError as error:
-        if str(error) == "fallback":  # the cloud queue is unavailable: use the quick one-call review instead
+        if str(error) == "fallback" and provider() == "cogni":  # the cloud queue is unavailable: use the quick one-call review instead
             quick = review(company, website, pages, categories, company_domain, ask_fn=ask_fn)
             quick.update(visited=[], extra_pages=[], mode="quick")
             return quick
@@ -943,6 +976,9 @@ def prospect_review(name, website, known="nothing yet", minutes=6, progress=None
 def see(image_bytes, instruction, mode="ocr"):
     """Ask Cogni's image model to read a screenshot or photo. Returns the text it read."""
     import base64
+    if provider() == "gemini":
+        from . import gemini
+        return gemini.see(image_bytes, instruction, mode)
     data = base64.b64encode(image_bytes).decode("ascii")
     if len(data) > 5_800_000:
         raise CogniError("The picture is too large to send.")

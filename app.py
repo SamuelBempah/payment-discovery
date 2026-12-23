@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import bulk, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, storage, tiktok, updater
+from src import bulk, crawl, gemini, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import cogni, windowstate
@@ -79,6 +79,8 @@ class Api:
     def _settings(self):
         """Settings for a run, with the remote computer switched on or off to match."""
         settings = load_settings()
+        cogni.set_provider(settings["ai_provider"])
+        gemini.set_models(settings["gemini_model"], settings["gemini_fast_model"])
         relay = None
         self._remote_problem = ""
         if settings["remote_mode"] != "off":
@@ -165,6 +167,9 @@ class Api:
 
     # ---- Cogni AI review -------------------------------------------------
     def cogni_status(self):
+        settings = load_settings()
+        cogni.set_provider(settings["ai_provider"])
+        gemini.set_models(settings["gemini_model"], settings["gemini_fast_model"])
         return cogni.status()
 
     def cogni_connect(self, email, password):
@@ -173,6 +178,21 @@ class Api:
             return {"ok": True, **cogni.status()}
         except cogni.CogniError as error:
             return {"ok": False, "error": str(error)}
+
+    def gemini_connect(self, key):
+        """Check a Google AI Studio key with Google and save it (protected for this Windows user)."""
+        try:
+            found = gemini.connect(key)
+            return {"ok": True, "models": found["models"], **cogni.status()}
+        except cogni.CogniError as error:
+            return {"ok": False, "error": str(error)}
+
+    def gemini_forget(self):
+        gemini.forget()
+        return {"ok": True, **cogni.status()}
+
+    def gemini_usage(self):
+        return {**gemini.status(), "date": gemini.usage()["date"], "searches": gemini.usage()["searches"]}
 
     def cogni_disconnect(self):
         cogni.forget_account()

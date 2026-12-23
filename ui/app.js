@@ -556,6 +556,9 @@ async function loadSettings() {
   $("#set-crawl-pages-val").textContent = settings.crawl_pages || 120;
   $("#set-crawl-min").value = settings.crawl_minutes || 7;
   $("#set-crawl-min-val").textContent = (settings.crawl_minutes || 7) + " min";
+  $("#set-ai-provider").value = settings.ai_provider || "auto";
+  $("#set-gem-model").value = settings.gemini_model || "";
+  $("#set-gem-fast").value = settings.gemini_fast_model || "";
   $("#set-ai-min").value = settings.ai_minutes || 8;
   $("#set-ai-min-val").textContent = (settings.ai_minutes || 8) + " min";
   refreshAi();
@@ -586,6 +589,9 @@ function queueSave() {
       crawl_pages: Number($("#set-crawl-pages").value),
       crawl_minutes: Number($("#set-crawl-min").value),
       ai_minutes: Number($("#set-ai-min").value),
+      ai_provider: $("#set-ai-provider").value,
+      gemini_model: $("#set-gem-model").value,
+      gemini_fast_model: $("#set-gem-fast").value,
     });
     showSaveStatus("saved");
     refreshAi();
@@ -597,11 +603,16 @@ async function refreshAi() {
   const [state, settings] = await Promise.all([api().cogni_status(), api().get_settings()]);
   const on = state.connected && settings.ai_review !== false;
   $("#step-ai").hidden = !on;
-  $("#ai-form").hidden = state.connected;
-  $("#ai-disconnect").hidden = !state.connected;
-  $("#ai-status").textContent = state.connected
-    ? "Connected as " + state.email + (settings.ai_review === false ? " (switched off)." : ".")
+  $("#ai-form").hidden = !!state.cogni_connected;
+  $("#ai-disconnect").hidden = !state.cogni_connected;
+  $("#ai-status").textContent = state.cogni_connected
+    ? "Connected as " + state.cogni_email + (settings.ai_review === false ? " (switched off)." : ".")
     : "Not connected. Sign in with your Dwenlite Cogni email and password (not saved; only a protected sign-in token is).";
+  $("#gem-form").hidden = !!state.gemini_connected;
+  $("#gem-forget").hidden = !state.gemini_connected;
+  $("#gem-status").textContent = state.gemini_connected
+    ? (state.provider === "gemini" ? "In use: " : "Saved: ") + (state.provider === "gemini" ? state.email : "a Gemini key") + (state.provider === "gemini" ? ". Requests today: " + (state.requests || 0) + " (" + (state.cached || 0) + " answered from memory)." : ". Cogni is selected.")
+    : "No key saved. Cogni is used if it is connected.";
 }
 
 async function connectAi(button) {
@@ -721,6 +732,15 @@ function wire() {
   $("#set-registry").addEventListener("click", () => api().open_registry_config());
   $("#set-ai-min").addEventListener("input", queueSave);
   $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
+  $("#gem-save").addEventListener("click", async (e) => {
+    const out = await withBusy(e.currentTarget, "Checking…", () => api().gemini_connect($("#gem-key").value));
+    $("#gem-key").value = "";
+    if (!out.ok) { toast(out.error || "Could not save the key."); return; }
+    toast("Gemini is ready (" + (out.models || []).length + " models available).");
+    refreshAi();
+  });
+  $("#gem-forget").addEventListener("click", async () => { await api().gemini_forget(); refreshAi(); });
+  ["#set-ai-provider", "#set-gem-model", "#set-gem-fast"].forEach((id) => $(id).addEventListener("change", queueSave));
   $("#ai-disconnect").addEventListener("click", async () => { await api().cogni_disconnect(); refreshAi(); });
   refreshAi();
   $("#uc-go").addEventListener("click", installUpdate);

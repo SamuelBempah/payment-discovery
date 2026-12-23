@@ -273,6 +273,26 @@
 
         <div class="card setting setting-ai">
           <div>
+            <h3>AI helper: Google Gemini (free key)</h3>
+            <p class="muted" id="gem-status">No key saved.</p>
+            <p class="muted">Get a free key at <span class="mono">aistudio.google.com/apikey</span>, paste it here and press Save. It is checked with Google, then stored protected for this Windows user. It is only ever sent to Google. Gemini searches Google and reads pages for the deep dive, profile and prospect reports, reads screenshots, and finds websites; TillScout re-opens every page it cites and checks the quotes itself. Free keys have daily limits, so answers are remembered for a day. Free-tier content may be used by Google to improve its products, so for sensitive work use a key with billing switched on.</p>
+            <div class="ai-form" id="gem-form">
+              <input id="gem-key" class="input" type="password" placeholder="Paste your Google AI Studio key" autocomplete="off" spellcheck="false">
+              <button id="gem-save" class="btn btn-ghost" type="button">Save</button>
+            </div>
+            <div class="ai-limit"><label for="set-ai-provider">AI to use</label>
+              <select id="set-ai-provider" class="input input-sm"><option value="auto">Automatic (Gemini when a key is saved)</option><option value="gemini">Gemini only</option><option value="cogni">Cogni only</option></select></div>
+            <div class="ai-limit"><label for="set-gem-model">Models</label>
+              <input id="set-gem-model" class="input input-sm" type="text" placeholder="research: gemini-2.5-flash" spellcheck="false">
+              <input id="set-gem-fast" class="input input-sm" type="text" placeholder="fast: gemini-2.5-flash-lite" spellcheck="false"></div>
+          </div>
+          <div class="setting-actions">
+            <button id="gem-forget" class="btn btn-ghost" type="button" hidden>Remove key</button>
+          </div>
+        </div>
+
+        <div class="card setting setting-ai">
+          <div>
             <h3>AI review with Dwenlite Cogni</h3>
             <p class="muted" id="ai-status">Not connected.</p>
             <p class="muted">After the normal check, Cogni's research agent does a deep dive: it searches the web and reads the organisation's own pages and public pages about it, then reports how it collects payment. It is told to read public pages only. Only the company name and what TillScout already found are sent. TillScout re-opens every page Cogni cites and checks the quote itself; anything it cannot check is marked unconfirmed or shown as an unverified suggestion.</p>
