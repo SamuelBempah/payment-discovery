@@ -36,8 +36,6 @@
       { category: "Digital wallets", term: "PayPal", page: "https://blog.example.org/ghana-shopping", source: "search result",
         quote: "Some shoppers prefer PayPal for international marketplaces, but local sites rely on mobile money" },
     ],
-    ai: { used: true, error: "", note: "Payment is described as cash or card on delivery.", added_methods: 1, added_providers: 0, mode: "deep", visited: 6,
-          unverified: [{ kind: "method", name: "Bank transfer (Bank transfer)", quote: "pay by bank transfer to our account" }] },
     providers: [
       { provider: "Paystack", region: "Africa", points: 4, confidence: "High",
         pages: { "https://www.jumia.com.gh/checkout/": "page code (integration)" } },

@@ -278,7 +278,9 @@ window.TS = {
 function sourceChip(label) {
   if (label === "page code (integration)") return h("span", { class: "chip own", text: "PAGE CODE · INTEGRATION" });
   if (label === "page code (link or logo)") return h("span", { class: "chip mid", text: "PAGE CODE · LINK OR LOGO" });
-  if (label === "ai report (unconfirmed)") return h("span", { class: "chip third", text: "AI REPORT · UNCONFIRMED" });
+  if (label === "structured data") return h("span", { class: "chip own", text: "STRUCTURED DATA" });
+  if (label === "payment logo") return h("span", { class: "chip own", text: "PAYMENT LOGO" });
+  if (label === "published details") return h("span", { class: "chip own", text: "PUBLISHED DETAILS" });
   if (label === "company website") return h("span", { class: "chip own", text: "COMPANY WEBSITE" });
   if (label === "search result (company domain)") return h("span", { class: "chip mid", text: "SEARCH · COMPANY DOMAIN" });
   return h("span", { class: "chip third", text: "SEARCH · THIRD PARTY" });
@@ -322,7 +324,7 @@ function methodBlock(method, evidence) {
         const proof = proofs.find((p) => p.page === url);
         return h("div", { class: "ev-item" },
           h("div", { class: "ev-top" }, sourceChip(label), linkButton(url)),
-          proof ? h("div", { class: "quote" }, "…", highlight(proof.quote, method.term), "…", proof.ai ? h("span", { class: "ai-tag mono", text: "FOUND BY AI" }) : null) : null);
+          proof ? h("div", { class: "quote" }, "…", highlight(proof.quote, method.term), "…") : null);
       })));
 }
 
@@ -579,7 +581,7 @@ function appendReading(root, result) {
   const fact = (k, v) => (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) ? null : h("div", { class: "fact" }, h("dt", { text: k }), h("dd", { text: Array.isArray(v) ? v.join(", ") : String(v) }));
   const howCount = {};
   (result.evidence || []).forEach((e) => { const k = HOW_LABEL[e.how] || e.how || "wording"; howCount[k] = (howCount[k] || 0) + 1; });
-  kids.push(h("p", { class: "muted", text: "Read " + (cov.pages || 0) + " page(s): " + (cov.images || 0) + " image(s), " + (cov.scripts || 0) + " script(s), " + (cov.forms || 0) + " form(s) and " + (cov.structured || 0) + " structured data block(s)." + (cov.documents_read ? " " + cov.documents_read + " PDF(s) read." : "") + (cov.skipped ? " " + cov.skipped + " page(s) could not be opened." : "") }));
+  kids.push(h("p", { class: "muted", text: "Read " + (cov.pages || 0) + " page(s): " + (cov.images || 0) + " image(s), " + (cov.scripts || 0) + " script(s), " + (cov.forms || 0) + " form(s) and " + (cov.structured || 0) + " structured data block(s)." + (cov.scripts_read ? " " + cov.scripts_read + " script file(s) opened and searched." : "") + (cov.pages_watched ? " Watched the network calls of " + cov.pages_watched + " page(s) in a browser." : "") + (cov.documents_read ? " " + cov.documents_read + " PDF(s) read." : "") + (cov.skipped ? " " + cov.skipped + " page(s) could not be opened." : "") }));
   if ((cov.js_only || []).length) kids.push(h("p", { class: "muted", text: "These pages draw themselves with JavaScript and gave almost no text, so payment details may be hidden from a plain read: " + cov.js_only.slice(0, 3).join(", ") }));
   const hows = Object.keys(howCount);
   if (hows.length) kids.push(h("p", { class: "muted", text: "Evidence came from: " + hows.map((k) => howCount[k] + " " + k).join(", ") + "." }));
@@ -591,7 +593,7 @@ function appendReading(root, result) {
     fact("Linked documents", (com.documents || []).map((d) => d.text || d.url))));
   if ((result.ignored || []).length) kids.push(h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: (result.ignored.length) + " mention(s) were left out on purpose" }),
     result.ignored.map((i) => h("div", { class: "quote" }, i.term + ": " + i.why + ". ", "“" + i.quote + "”"))));
-  root.append(h("div", { class: "card ai-card" }, h("h3", {}, "What TillScout read", h("span", { class: "ai-tag mono", text: "RULES, NO AI" })), kids));
+  root.append(h("div", { class: "card ai-card" }, h("h3", {}, "What TillScout read", h("span", { class: "ai-tag mono", text: "COVERAGE" })), kids));
 }
 
 /* ---------- Dwenlite account ---------- */

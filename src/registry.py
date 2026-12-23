@@ -1,5 +1,5 @@
 """Registrar General (ORC, Ghana) company search. Opens the register's public search page in a hidden browser, types the
-business name, and reads the results (with Cogni's image model when connected, otherwise from the page text). Also
+business name, and reads the results from the page text. Also
 collects public web pages on the registry's own sites that name the business. Reports what it found and what it could
 not do, and never solves or bypasses a security check. Never raises."""
 import json

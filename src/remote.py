@@ -1,7 +1,7 @@
-"""Use a computer registered in the owner's Cogni account (for example "SAM" or "cogni server") as TillScout's way out to the web.
+"""Use a computer registered in the owner's Dwenlite account (for example "SAM" or "cogni server") as TillScout's way out to the web.
 
 Many Wi-Fi networks block the sites TillScout needs. A computer that is always on with open internet can fetch them instead.
-TillScout asks that computer's Cogni agent to open a page in its own hidden browser ("browser" jobs: open and read only; no shell,
+TillScout asks that computer's Dwenlite agent to open a page in its own hidden browser ("browser" jobs: open and read only; no shell,
 no clicking, no typing), then turns what the browser read into a page TillScout can analyse.
 
 What comes back is the page's visible text and up to 150 visible links per page, not the raw HTML, so pages fetched this way show a
@@ -25,7 +25,7 @@ def _home(action, body, timeout=20):
 
 
 def devices(home=None):
-    """The computers in the Cogni account: [{id, name, online, platform, gui}]."""
+    """The computers in the Dwenlite account: [{id, name, online, platform, gui}]."""
     reply = (home or _home)("device_list", {})
     out = []
     for d in reply.get("devices", []):
@@ -132,11 +132,11 @@ class Relay:
             return False
         match = next((d for d in found if d["id"] == self.device_id), None)
         if not match:
-            self.last_error = "That computer is no longer in the Cogni account."
+            self.last_error = "That computer is no longer in the Dwenlite account."
         elif not match["online"]:
             self.last_error = f"{match['name'] or 'The computer'} is offline."
         elif not match["gui"]:
-            self.last_error = f"{match['name'] or 'The computer'} runs its Cogni agent without screen permission, so it cannot open a browser. Start the agent with --allow-gui."
+            self.last_error = f"{match['name'] or 'The computer'} runs its Dwenlite agent without screen permission, so it cannot open a browser. Start the agent with --allow-gui."
         else:
             self.last_error = ""
         return not self.last_error
@@ -325,7 +325,7 @@ def _parse_duck_text(text):
 
 
 def make_search(relay, home=None):
-    """search(query, n) for when direct search engines are blocked: the computer's browser first, then Cogni's own cloud search."""
+    """search(query, n) for when direct search engines are blocked: the computer's browser first, then the cloud search."""
     from urllib.parse import quote
     home = home or _home
 

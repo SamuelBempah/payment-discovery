@@ -331,9 +331,9 @@ def assess_residency(profile, info=None):
     ai = profile.get("ai") or {}
     ai_country = country_of(ai.get("country", "") or "")
     if ai_country == "Ghana":
-        add(res, 2, "Cogni found the business based in Ghana")
+        add(res, 2, "The business is described as based in Ghana")
     elif ai_country:
-        add(non, 2, "Cogni found the business based in " + ai_country)
+        add(non, 2, "The business is described as based in " + ai_country)
 
     r, n, t = sum(x["weight"] for x in res), sum(x["weight"] for x in non), sum(x["weight"] for x in target)
     if r >= 5 and r >= n + 2:

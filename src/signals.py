@@ -1,5 +1,4 @@
-"""Rule-based reading of a web page beyond its visible words. No AI: every finding comes from a fixed rule and shows the exact
-text, tag or code it came from, so an officer can check it.
+"""Rule-based reading of a web page beyond its visible words. Every finding shows the exact text, tag or code it came from, so an officer can check it.
 
 What it looks at, per page:
   structured data   schema.org JSON-LD and microdata (paymentAccepted, acceptedPaymentMethod, price currency)
@@ -410,6 +409,125 @@ def embedded_text(soup):
     return " ".join(out)
 
 
+PAYMENT_LINKS = [
+    (r"paystack\.com/pay/|paystack\.shop|pay\.paystack", "Paystack", "a Paystack payment page"),
+    (r"flutterwave\.com/pay/|flutterwave\.com/store", "Flutterwave", "a Flutterwave payment link"),
+    (r"paypal\.me/|paypal\.com/(?:donate|paypalme|cgi-bin|checkoutnow|webapps)", "PayPal", "a PayPal payment link"),
+    (r"buy\.stripe\.com|checkout\.stripe\.com|donate\.stripe\.com", "Stripe", "a Stripe payment link"),
+    (r"selar\.co|selar\.com", "Selar", "a Selar checkout link"),
+    (r"hubtel\.com/pay|pay\.hubtel", "Hubtel", "a Hubtel payment link"),
+    (r"expresspaygh\.com", "ExpressPay", "an ExpressPay link"),
+    (r"slydepay\.com", "Slydepay", "a Slydepay link"),
+    (r"gumroad\.com/l/|gum\.co/", "Gumroad", "a Gumroad checkout link"),
+    (r"sumup\.com/pay|pay\.sumup", "SumUp", "a SumUp payment link"),
+    (r"wa\.me/c/|wa\.me/p/|whatsapp\.com/catalog", "WhatsApp catalog", "a WhatsApp catalog or product link"),
+    (r"patreon\.com/|buymeacoffee\.com/|ko-fi\.com/", "Online donations", "a donation or support page"),
+    (r"momo\.mtn|mtn\.com\.gh/momo", "MTN MoMo", "an MTN MoMo page"),
+]
+# hosts contacted while a page loads that mean a payment integration is running
+REQUEST_HOSTS = [
+    ("js.paystack.co", "Paystack"), ("checkout.paystack.com", "Paystack"), ("api.paystack.co", "Paystack"),
+    ("checkout.flutterwave.com", "Flutterwave"), ("api.flutterwave.com", "Flutterwave"), ("checkout-v2.flutterwave", "Flutterwave"),
+    ("js.stripe.com", "Stripe"), ("api.stripe.com", "Stripe"), ("m.stripe.network", "Stripe"),
+    ("paypal.com/sdk", "PayPal"), ("www.paypalobjects.com", "PayPal"), ("paypal.com/xoplatform", "PayPal"),
+    ("hubtel.com", "Hubtel"), ("expresspaygh.com", "ExpressPay"), ("slydepay.com", "Slydepay"), ("theteller.net", "Payswitch (theteller)"),
+    ("squareup.com", "Square"), ("squarecdn.com", "Square"), ("js.braintreegateway.com", "Braintree"), ("checkout.razorpay.com", "Razorpay"),
+    ("checkoutshopper-live.adyen.com", "Adyen"), ("pay.google.com", "Google Pay"), ("applepay", "Apple Pay"),
+    ("klarna.com", "Klarna"), ("2checkout.com", "2Checkout"), ("payu.", "PayU"), ("mpesa", "M-Pesa"),
+    ("cardinalcommerce.com", "Card 3-D Secure"), ("secure.worldpay", "Worldpay"), ("pay.mtn", "MTN MoMo"),
+]
+SCRIPT_SKIP = re.compile(r"google-analytics|googletagmanager|gtag|facebook\.net|fbevents|hotjar|clarity\.ms|doubleclick|jquery|bootstrap|"
+                         r"fontawesome|fonts\.g|cdnjs\.cloudflare\.com/ajax/libs/(?:jquery|bootstrap|font|popper|slick|swiper|lodash)", re.I)
+
+
+def payment_links(page, soup):
+    """Links out to payment pages, catalogues and USSD dial links: a business that sells through these has no checkout of its own."""
+    out, seen = [], set()
+    for a in soup.find_all("a", href=True):
+        href = a["href"].strip()
+        for pattern, provider, detail in PAYMENT_LINKS:
+            if re.search(pattern, href, re.I) and (provider, href[:60]) not in seen:
+                seen.add((provider, href[:60]))
+                out.append({"provider": provider, "how": "page code", "page": page["url"], "source": page["source"],
+                            "detail": f"The page links to {detail}: {href[:100]}", "label": "page code (integration)", "term": provider})
+                break
+        if href.lower().startswith("tel:") and re.search(r"\*\d{2,4}[*#]|%2A\d", href):
+            out.append({"provider": "Mobile money (USSD)", "how": "page code", "page": page["url"], "source": page["source"],
+                        "detail": "The page has a tap-to-dial USSD payment code: " + href[:60], "label": "page code (integration)", "term": "USSD"})
+    return out
+
+
+def script_urls(pages, limit=12):
+    """Script files worth reading: the site's own bundles and third-party checkout scripts, not analytics or common libraries."""
+    from urllib.parse import urljoin, urlparse
+    found, seen = [], set()
+    for page in pages:
+        if page.get("source") != "company website":
+            continue
+        for tag in BeautifulSoup(page.get("html") or "", "lxml").find_all("script", src=True):
+            url = urljoin(page["url"], tag["src"].strip())
+            if urlparse(url).scheme not in ("http", "https") or url in seen or SCRIPT_SKIP.search(url):
+                continue
+            seen.add(url)
+            found.append((0 if any(w in url.lower() for w in ("pay", "checkout", "cart", "order", "main", "app", "bundle", "chunk", "index")) else 1, url))
+    found.sort(key=lambda x: x[0])
+    return [u for _, u in found[:limit]]
+
+
+def scan_script(text, url, page_url, providers):
+    """Provider integrations named inside a JavaScript file (keys, widget calls, provider addresses)."""
+    out, lowered = [], text.lower()
+    for pattern, provider, detail in CODE_KEYS:
+        if re.search(pattern, text):
+            out.append({"provider": provider, "how": "page code", "page": page_url, "source": "company website",
+                        "detail": f"{detail} (in {url.rsplit('/', 1)[-1][:50]})", "label": "page code (integration)", "term": provider})
+    for name, spec in (providers or {}).items():
+        for sig in spec.get("code", []):
+            if sig in lowered:
+                out.append({"provider": name, "how": "page code", "page": page_url, "source": "company website",
+                            "detail": f"The script {url.rsplit('/', 1)[-1][:50]} contains {sig}", "label": "page code (integration)", "term": name})
+                break
+    return out
+
+
+def from_requests(urls, page_url, providers):
+    """Provider integrations seen as live network requests while the page loaded."""
+    out, done = [], set()
+    for url in urls:
+        low = url.lower()
+        for sig, provider in REQUEST_HOSTS:
+            if provider and sig in low and provider not in done:
+                done.add(provider)
+                out.append({"provider": provider, "how": "page code", "page": page_url, "source": "company website",
+                            "detail": f"The page contacted {sig} while loading", "label": "page code (integration)", "term": provider})
+        for name, spec in (providers or {}).items():
+            if name in done:
+                continue
+            for sig in spec.get("code", []):
+                if sig in low:
+                    done.add(name)
+                    out.append({"provider": name, "how": "page code", "page": page_url, "source": "company website",
+                                "detail": f"The page contacted {sig} while loading", "label": "page code (integration)", "term": name})
+                    break
+    return out
+
+
+def frame_urls(pages, limit=6):
+    """Same-site frames (embedded pay or order pages) that were not read as pages of their own."""
+    from urllib.parse import urljoin, urlparse
+    import tldextract
+    have = {p["url"] for p in pages}
+    found = []
+    for page in pages:
+        base = tldextract.extract(page["url"]).top_domain_under_public_suffix.lower()
+        for tag in BeautifulSoup(page.get("html") or "", "lxml").find_all(["iframe", "frame"], src=True):
+            url = urljoin(page["url"], tag["src"].strip()).split("#")[0]
+            if urlparse(url).scheme in ("http", "https") and url not in have and url not in found \
+                    and tldextract.extract(url).top_domain_under_public_suffix.lower() == base:
+                found.append(url)
+    return found[:limit]
+
+
 # ---------------------------------------------------------------- putting it together
 def analyse(pages, keywords=None, providers=None):
     """pages: [{"url","html","source"}]. Returns evidence rows, provider signals, commerce facts and a coverage report."""
@@ -450,6 +568,7 @@ def analyse(pages, keywords=None, providers=None):
             evidence.extend(logo_rows)
             evidence.extend(checkout_markup(page, soup, html))
             provider_signals.extend(code_keys(page, html))
+            provider_signals.extend(payment_links(page, soup))
         evidence.extend(published_details(page, text))
 
         facts = commerce_facts(page, soup, html, text)

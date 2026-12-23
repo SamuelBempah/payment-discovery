@@ -355,7 +355,7 @@ def trace(profile, pages, company, domain, progress=None, should_stop=None, sear
 
 
 def summary(network):
-    """One short line for Cogni's `known` text."""
+    """One short line summarising the trace."""
     if not network:
         return "none"
     return (f"social pages {[s['platform'] for s in network.get('social', [])][:6]}; other sites sharing its contacts "

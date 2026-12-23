@@ -89,15 +89,15 @@ class Api:
                     found = remote.devices()
                     chosen = next((d for d in found if d["id"] == settings["remote_device"]), None) or remote.pick(found)
                     if not chosen:
-                        self._remote_problem = "No computer is chosen in Settings (or none is in your Cogni account)."
+                        self._remote_problem = "No computer is chosen in Settings (or none is in your Dwenlite account)."
                     elif not chosen["online"]:
                         self._remote_problem = f"{chosen['name'] or 'The chosen computer'} is offline."
                     elif not chosen["gui"]:
-                        self._remote_problem = f"{chosen['name'] or 'The chosen computer'} runs the Cogni agent without screen permission. Start it with --allow-gui so it can open a browser."
+                        self._remote_problem = f"{chosen['name'] or 'The chosen computer'} runs the Dwenlite agent without screen permission. Start it with --allow-gui so it can open a browser."
                     else:
                         relay = remote.Relay(chosen["id"], chosen["name"])
                 except Exception as error:
-                    self._remote_problem = "Could not list your Cogni computers: " + str(error)[:100]
+                    self._remote_problem = "Could not list your Dwenlite computers: " + str(error)[:100]
         # a computer you chose is used for everything: its browser opens every page, search, picture and TikTok look-up
         mode = "always" if relay else "off"
         fetcher.configure_remote(relay, mode, search=remote.make_search(relay) if relay else None)

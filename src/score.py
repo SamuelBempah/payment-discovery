@@ -1,7 +1,6 @@
 import tldextract
 
 POINTS = {
-    "ai report (unconfirmed)": 1,
     "company website": 3,
     "search result (company domain)": 2,
     "search result (third party)": 1,
@@ -17,8 +16,6 @@ OFFLINE = {"Cash and physical"}
 def label_source(found, company_domain):
     if found.get("label") in POINTS and found["source"] == "company website":
         return found["label"]
-    if found["source"] == "ai report":
-        return "ai report (unconfirmed)"
     if found["source"] == "company website":
         return "company website"
 

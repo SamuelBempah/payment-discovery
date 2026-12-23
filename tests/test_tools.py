@@ -120,7 +120,7 @@ def test_batches_and_export(tmp_path, monkeypatch):
     text = open(csv_path, encoding="utf-8-sig").read()
     assert "GDR" in text and "'=cmd" in text  # formulas are neutralised
     from openpyxl import load_workbook
-    assert load_workbook(xlsx_path).sheetnames == ["Websites", "Cogni evidence"]
+    assert load_workbook(xlsx_path).sheetnames == ["Websites"]
     tt = {"kind": "tiktok", "title": "x", "created": "2026-01-01T00:00:00+00:00", "count": 1,
           "rows": [{"handle": "kofi", "url": "https://www.tiktok.com/@kofi", "phones": ["+233244123456"], "videos": [], "site": None}]}
     export.export_batch(tt, str(tmp_path / "t.csv"), "csv")
@@ -387,15 +387,12 @@ def _deps(**extra):
 
 def test_run_entity_fills_six_sections():
     from src import prospect
-    review = lambda n, u, k: {"used": True, "data": {"entity_name": "Acme Inc", "country_of_origin": "United States", "founded": "1982",
-                                                      "global_revenue": {"amount": "$19.4 billion", "currency": "USD", "year": "2024", "verified": True, "page": "https://acme.com/ir"},
-                                                      "ghana_partners": [{"name": "Reseller", "verified": True}]}}
-    report = prospect.run_entity({"name": "Acme", "input": ""}, _deps(review=review))
+    report = prospect.run_entity({"name": "Acme", "input": ""}, _deps())
     titles = [s["title"] for s in report["sections"]]
     assert titles == ["Basic Information", "Financial Overview", "Website Analysis", "Jurisdiction-based prohibition clauses", "Recommendations", "References, links and documents"]
     assert report["entity"]["auto_picked"] and report["jurisdiction"]["status"] == "Possibly restricted"
     fin = {i["label"]: i["text"] for i in report["sections"][1]["items"]}
-    assert "$19.4 billion" in fin["Global revenue"] and fin["Pricing currency"] == "USD" and "Visa" in fin["Payment method options"]
+    assert fin["Pricing currency"] == "USD" and "Visa" in fin["Payment method options"]
     assert any("Pro" in t for t in report["financial"]["tiers"]) and "monthly" in report["financial"]["plans"]
     assert report["recommendations"] and report["references"]
 
@@ -756,3 +753,19 @@ def test_sitemap_and_common_paths_and_embedded_data():
     html = '<script id="__NEXT_DATA__" type="application/json">{"props":{"faq":"You can pay with Vodafone Cash or Visa at checkout"}}</script>'
     got = {e["term"] for e in signals.analyse(_one_page(html))["evidence"]}
     assert {"Vodafone Cash", "Visa"} <= got
+
+
+def test_deeper_reading_scripts_requests_links_and_frames():
+    from src import signals
+    providers = {"Paystack": {"region": "Africa", "text": ["Paystack"], "code": ["js.paystack.co"]}}
+    assert signals.scan_script("var a=PaystackPop.setup({key:'pk_live_abcdefghijklmnop'})", "https://s.test/app.js", "https://s.test/", providers)
+    assert signals.scan_script("load('https://js.paystack.co/v1/inline.js')", "https://s.test/b.js", "https://s.test/", providers)[0]["provider"] == "Paystack"
+    seen = signals.from_requests(["https://js.stripe.com/v3/", "https://x.test/a.png"], "https://s.test/", providers)
+    assert [s["provider"] for s in seen] == ["Stripe"]
+    html = ('<a href="https://paystack.com/pay/kofi-shop">Pay</a><a href="https://wa.me/c/233244123456">Catalog</a><a href="tel:*170%23">Dial</a>'
+            '<iframe src="/pay-frame"></iframe><script src="/static/checkout.js"></script><script src="https://www.google-analytics.com/a.js"></script>')
+    page = {"url": "https://s.test/", "html": html, "source": "company website"}
+    names = {s["provider"] for s in signals.analyse([page], {})["provider_signals"]}
+    assert {"Paystack", "WhatsApp catalog"} <= names
+    assert signals.script_urls([page]) == ["https://s.test/static/checkout.js"]
+    assert signals.frame_urls([page]) == ["https://s.test/pay-frame"]

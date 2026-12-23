@@ -152,6 +152,11 @@ def launch_browser(playwright):
 
 def _render(browser, url, timeout):
     page = browser.new_page()
+    seen = []
+    try:
+        page.on("request", lambda request: seen.append(request.url) if len(seen) < 600 else None)
+    except Exception:
+        pass
     try:
         response = page.goto(url, timeout=timeout * 1000, wait_until="load")
         try:  # single-page sites draw their content after the first load: let the network settle, then scroll once
@@ -163,7 +168,7 @@ def _render(browser, url, timeout):
         except Exception:
             pass
         page.wait_for_timeout(900)
-        return {"status": response.status if response else 0, "html": page.content(), "url": page.url}
+        return {"status": response.status if response else 0, "html": page.content(), "url": page.url, "requests": seen}
     finally:
         try:
             page.close()
@@ -235,6 +240,17 @@ def fetch_with_browser(url, timeout=30):
     if got["status"] != 200:
         return {"ok": False, "url": got["url"], "html": "", "error": f"HTTP status {got['status']}"}
     return {"ok": True, "url": got["url"], "html": got["html"], "error": ""}
+
+
+def requests_made(url, timeout=30):
+    """Addresses the page contacts while it loads in a real browser (payment widgets, scripts and frames load from their own hosts).
+    Empty when a remote computer is in use or the browser cannot start."""
+    if REMOTE["relay"] or not can_fetch(url):
+        return []
+    try:
+        return list(_renderer.render(url, timeout).get("requests") or [])
+    except Exception:
+        return []
 
 
 def _via_remote(url):

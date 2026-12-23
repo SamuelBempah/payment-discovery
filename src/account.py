@@ -1,5 +1,5 @@
 """Sign-in to the owner's Dwenlite account. TillScout uses it for one thing only: to reach the computers registered there
-(such as "SAM" or "cogni server") so their browsers can open pages this network blocks. No AI is used anywhere in TillScout."""
+(such as "SAM" or "cogni server") so their browsers can open pages this network blocks."""
 import json
 import os
 import sys

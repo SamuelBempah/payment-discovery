@@ -66,9 +66,9 @@ The UI animates only `transform` and `opacity`, batches DOM writes with `request
 
 TillScout also reports which providers (Paystack, Flutterwave, Hubtel, Stripe, PayPal and others) a company uses. It looks two ways: the provider is named in the wording, or the page's own code loads it (a script, frame or form is strong evidence; a plain link or logo is weaker). The list lives in `config/providers.yaml`; put a copy named `providers.yaml` in the app data folder to add your own.
 
-## How TillScout reads a site (no AI)
+## How TillScout reads a site
 
-TillScout uses no AI and needs no key, quota or internet service beyond the sites themselves. Every finding comes from a fixed rule
+TillScout needs no key or online service beyond the sites themselves. Every finding comes from a fixed rule
 (`src/signals.py`) and keeps the exact text, tag or code it came from. For each organisation it:
 
 - crawls the home page, the most promising links, a second level, the `sitemap.xml` and the usual payment addresses (`/checkout`, `/how-to-pay`, `/faq`, `/delivery`...);
@@ -84,13 +84,13 @@ The Dwenlite account in Settings is used only to reach a remote computer (below)
 
 ## Website list and TikTok (v1.2)
 
-**Website list.** Choose an Excel, CSV or text file of websites. For each site TillScout collects the registrar, registration, update and expiry dates and domain age (RDAP, falling back to WHOIS, which covers `.gh`), name servers, IP address and hosting network and country, security certificate, when the site first appeared online (Internet Archive), and what the home page publishes: emails, Ghana phone numbers, social accounts, technology, TIN or registration numbers, places. It adds plain-language flags (new domain, hidden registrant, hosted abroad, no contact details, no registration number). Optional extras: a payment check per site, and a Cogni deep dive per site. Results save to the database and export to Excel or CSV.
+**Website list.** Choose an Excel, CSV or text file of websites. For each site TillScout collects the registrar, registration, update and expiry dates and domain age (RDAP, falling back to WHOIS, which covers `.gh`), name servers, IP address and hosting network and country, security certificate, when the site first appeared online (Internet Archive), and what the home page publishes: emails, Ghana phone numbers, social accounts, technology, TIN or registration numbers, places. It adds plain-language flags (new domain, hidden registrant, hosted abroad, no contact details, no registration number). Optional extras: a payment check per site. Results save to the database and export to Excel or CSV.
 
-**TikTok.** Opens TikTok in its own visible browser window, runs the searches you edit, reads each public profile (bio, link in bio, counts, phones), keeps accounts with both Ghana and business signals, runs the domain check on a website in the bio, and optionally a Cogni deep dive per account. It works slowly like a person, never solves or bypasses a security check or login (it waits while you do it in the window), and TikTok's terms limit automated collection, so keep use modest and official.
+**TikTok.** Opens TikTok in its own visible browser window, runs the searches you edit, reads each public profile (bio, link in bio, counts, phones), keeps accounts with both Ghana and business signals, runs the domain check on a website in the bio. It works slowly like a person, never solves or bypasses a security check or login (it waits while you do it in the window), and TikTok's terms limit automated collection, so keep use modest and official.
 
 ## Full business profile (v1.2)
 
-For GRA's e-commerce work TillScout can build a profile of each business: `src/crawl.py` crawls the organisation's own site (sitemap plus links, most informative pages first: contact, about, team, legal, locations, shipping, payment) politely and within robots.txt; `src/profile.py` extracts the trading and legal names, owners and directors with their roles, addresses and Ghana Post digital addresses, phones with country codes, emails, social accounts, TIN and registration numbers, currencies, delivery areas and business model, and scores **resident in Ghana / non-resident targeting Ghana / unclear** from listed signals (each with its page). Cogni adds screenshot reading of the contact, about, team and legal pages (its image model) and a research deep dive on the owner, registered address and country; TillScout re-checks each cited quote. The verdict is an indicator for an officer, not a legal finding. Turn it off in Settings; it also runs per site in the Website list.
+For GRA's e-commerce work TillScout can build a profile of each business: `src/crawl.py` crawls the organisation's own site (sitemap plus links, most informative pages first: contact, about, team, legal, locations, shipping, payment) politely and within robots.txt; `src/profile.py` extracts the trading and legal names, owners and directors with their roles, addresses and Ghana Post digital addresses, phones with country codes, emails, social accounts, TIN and registration numbers, currencies, delivery areas and business model, and scores **resident in Ghana / non-resident targeting Ghana / unclear** from listed signals (each with its page). The verdict is an indicator for an officer, not a legal finding. Turn it off in Settings; it also runs per site in the Website list.
 
 
 ## Deep trace (owner and network)
@@ -98,8 +98,7 @@ For GRA's e-commerce work TillScout can build a profile of each business: `src/c
 With "Trace the owner and linked sites" on, the crawler also looks beyond the business's own pages, using public sources only:
 its social pages, other pages that carry the same phone, email, registration number or tracking code, public reviews, complaints
 and news, old copies of the site on the Internet Archive (to find former contacts and owners), and subdomains in public
-certificate records. The people who run the business are traced in their business role, and Cogni researches their other
-businesses and public dealings; every page Cogni cites is re-opened and the quote checked. It never logs in, reads private
+certificate records. The people who run the business are traced in their business role. It never logs in, reads private
 accounts, or collects home addresses, family details or ID numbers. Names can match unrelated people, so each hit says whether
 it also mentions the business.
 
@@ -111,19 +110,19 @@ references. Type up to 10 entities (a name, a website, or both) or load a list; 
 and each reseller gets a business profile, owner and Registrar General check.
 
 It reads the pages it crawled for notices such as "Your country doesn't support this purchase", looks the entity's apps up in the
-Ghana App Store and Google Play, and Cogni researches revenue, history and Ghana partners (every quote is re-checked on the page).
+Ghana App Store and Google Play.
 Reports save as Word files in the unit's template (`config/prospect_template.docx`), one per entity or as a weekly report, plus Excel.
 Recommendations are drafts for an officer to review. TillScout never buys or submits anything: a test purchase is the officer's.
 For an access test that counts, run it in Ghana with the VPN off.
 
 ## Remote computer (open internet) and crawl speed
 
-If the Wi-Fi blocks the sites TillScout needs, choose a computer from your Cogni account (for example "SAM", or one you name
+If the Wi-Fi blocks the sites TillScout needs, choose a computer from your Dwenlite account (for example "SAM", or one you name
 "cogni server") in Settings. In "automatic" mode TillScout fetches directly first and sends a page through that computer when the
 direct fetch is blocked; after three network failures in a row it goes through the computer first. "Always" routes every page through
-it. The computer opens each page in its own hidden browser (open and read only: no shell, no clicking, no typing), so its Cogni agent
+it. The computer opens each page in its own hidden browser (open and read only: no shell, no clicking, no typing), so its Dwenlite agent
 must be running with screen permission (`--allow-gui`). Pages come back as visible text and up to 150 visible links, not raw HTML, so a
-crawl through it sees a little less than a direct one. Cogni's own research may use the computer's browser for pages it cannot read.
+crawl through it sees a little less than a direct one. 
 
 Crawling is faster: pages are read by a pool of workers (Settings, 1 to 16, default 8) with no waiting for the slowest in a batch,
 connections are reused, one hidden browser is kept open instead of started for every page, and the registry search, social pages, owner

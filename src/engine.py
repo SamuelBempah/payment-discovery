@@ -6,15 +6,20 @@ from urllib.parse import urljoin
 import tldextract
 
 from . import signals
-from .discover import common_urls, find_links, rank_links, sitemap_links
+from .discover import common_urls, find_links, rank_links, sitemap_addresses, sitemap_links
 from .extract import load_keywords
-from .fetcher import get_page
+from .fetcher import get_page, requests_made
 from .providers import find_provider_signals, load_providers, summarise_providers
 from .find_website import confident_match, rank_candidates, search_payment_snippets, search_websites, tidy_name
 from .score import classify_channel, infer_channel, summarise
 
 
 SHOP_PLATFORMS = {"WooCommerce", "Shopify", "Magento", "OpenCart", "PrestaShop", "BigCommerce", "Wix Stores", "Squarespace Commerce", "Ecwid"}
+
+
+def _fetch_text(url, limit=1_500_000):
+    data = _fetch_bytes(url)
+    return data[:limit].decode("utf-8", errors="ignore") if data else ""
 
 
 def _fetch_bytes(url):
@@ -114,17 +119,31 @@ def investigate(company_name, website, progress=None, should_stop=None,
                 pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
             else:
                 skipped.append({"url": item["url"], "error": extra["error"]})
-        # payment pages are often not linked from the home page: read the sitemap and try the usual addresses
-        known = {p["url"] for p in pages} | {s["url"] for s in skipped}
+        # payment pages are often not linked from the home page: read the sitemaps and try the usual addresses
+        known = {p["url"].rstrip("/") for p in pages} | {s["url"].rstrip("/") for s in skipped}
         hidden = {}
-        sitemap = get_page(urljoin(home["url"], "/sitemap.xml"), use_browser=False)
-        if sitemap["ok"]:
-            hidden.update(sitemap_links(sitemap["html"], home["url"]))
+        robots = get_page(urljoin(home["url"], "/robots.txt"), use_browser=False)
+        queue = sitemap_addresses(robots["html"] if robots["ok"] else "", home["url"])
+        for address in queue:
+            if len(queue) > 8:
+                break
+            sitemap = get_page(address, use_browser=False)
+            if not sitemap["ok"]:
+                continue
+            found = sitemap_links(sitemap["html"], home["url"])
+            nested = [u for u in found if u.lower().split("?")[0].endswith(".xml")]
+            queue.extend(u for u in nested[:3] if u not in queue)
+            hidden.update({u: t for u, t in found.items() if u not in nested})
         for url, text in common_urls(home["url"]).items():
             hidden.setdefault(url, text)
-        hidden = {u: t for u, t in hidden.items() if u not in known and u.rstrip("/") not in {k.rstrip("/") for k in known}}
-        third = rank_links(hidden, max_pages=max(max_pages // 2, 4))
-        for item, extra in read_all(third, "Trying", 69, 72):
+        hidden = {u: t for u, t in hidden.items() if u.rstrip("/") not in known}
+        third = rank_links(hidden, max_pages=max(max_pages // 2, 6))
+        for item, extra in read_all(third, "Trying", 69, 71):
+            if extra["ok"] and len(extra["html"]) > 200:
+                pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
+
+        # embedded pay or order pages (frames) are separate documents
+        for item, extra in read_all([{"url": u, "text": "embedded page"} for u in signals.frame_urls(pages)], "Reading embedded page", 71, 72):
             if extra["ok"] and len(extra["html"]) > 200:
                 pages.append({"url": extra["url"], "html": extra["html"], "source": "company website"})
     else:
@@ -154,6 +173,25 @@ def investigate(company_name, website, progress=None, should_stop=None,
     for checked in pages:
         provider_evidence.extend(find_provider_signals(checked["html"], checked["url"], checked["source"], providers))
     provider_evidence.extend(analysis["provider_signals"])
+    bundles = 0
+    if status == "ok" and not stopped():
+        step("score", "Reading the site's script files for payment integrations", 91)
+        for url in signals.script_urls(pages):
+            body = _fetch_text(url)
+            if body:
+                bundles += 1
+                provider_evidence.extend(signals.scan_script(body, url, home["url"], providers))
+        if use_browser and not stopped():
+            step("score", "Watching what the checkout pages contact while they load", 92)
+            targets = [home["url"]] + [p["url"] for p in pages[1:] if any(w in p["url"].lower() for w in ("checkout", "cart", "pay", "order", "shop", "book"))][:2]
+            watched = 0
+            for target in targets:
+                contacted = requests_made(target)
+                if contacted:
+                    watched += 1
+                    provider_evidence.extend(signals.from_requests(contacted, target, providers))
+            analysis["coverage"]["pages_watched"] = watched
+    analysis["coverage"]["scripts_read"] = bundles
     provider_rows = summarise_providers(provider_evidence, providers, company_domain)
     coverage = dict(analysis["coverage"], documents_read=len(extra_docs), skipped=len(skipped))
 

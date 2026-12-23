@@ -331,7 +331,7 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                 image_text = ""
                 if see:  # cover pictures and banners often carry the phone number the bio leaves out
                     try:
-                        say(f"Cogni is reading the pictures on @{handle}", None)
+                        say(f"Dwenlite is reading the pictures on @{handle}", None)
                         image_text = (see(page.screenshot(type="jpeg", quality=60), PROFILE_INSTRUCTION) or "").strip()
                     except Exception as error:
                         notes.append(f"@{handle}: picture reading failed ({str(error)[:60]})")
@@ -364,7 +364,7 @@ def _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai):
         for number, row in enumerate(deep, start=1):
             if stopped():
                 break
-            say(f"Cogni deep dive: @{row['handle']}", 80 + int(20 * (number - 1) / max(len(deep), 1)))
+            say(f"Dwenlite deep dive: @{row['handle']}", 80 + int(20 * (number - 1) / max(len(deep), 1)))
             try:
                 row["profile_ai"] = profile_ai(row)
             except Exception as error:
@@ -515,7 +515,7 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
         anchors = [] if any(login_wall(o) for o in outputs) else anchors_from_reads(outputs)
         if not anchors:
             if any(login_wall(o) or _needs_person(o) for o in outputs):
-                notes.append(f"TikTok showed a security check or login on {outcome['via']} for '{query}'. Complete it once in that computer's browser (Cogni, Your devices, watch the browser), then run this again.")
+                notes.append(f"TikTok showed a security check or login on {outcome['via']} for '{query}'. Complete it once in that computer's browser (Dwenlite, Your devices, watch the browser), then run this again.")
             else:
                 notes.append(f"TikTok showed no results for '{query}' on {outcome['via']}.")
             continue
@@ -544,7 +544,7 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
         image_text = ""
         if see:
             try:
-                say(f"Cogni is reading the pictures on @{handle}", None)
+                say(f"Dwenlite is reading the pictures on @{handle}", None)
                 image_text = (see(relay.screenshot(url), PROFILE_INSTRUCTION) or "").strip()
             except Exception as error:
                 notes.append(f"@{handle}: picture reading failed ({str(error)[:60]})")

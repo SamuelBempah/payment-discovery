@@ -155,9 +155,9 @@ def references(report):
         add(app.get("url"), app.get("store", "App"))
     ai = report.get("ai") or {}
     for field in ("global_revenue", "ghana_or_africa_revenue", "accepts_ghana_customers"):
-        add((ai.get(field) or {}).get("page"), "Cogni source: " + field.replace("_", " "))
+        add((ai.get(field) or {}).get("page"), "Source: " + field.replace("_", " "))
     for partner in ai.get("ghana_partners", []):
-        add(partner.get("page"), "Cogni source: partner")
+        add(partner.get("page"), "Source: partner")
     for social in (business.get("network") or {}).get("social", []):
         add(social["url"], social["platform"])
     for hit in ((business.get("network") or {}).get("mentions") or {}).get("hits", [])[:8]:
@@ -222,7 +222,7 @@ def sections(report):
         jurisdiction.append({"label": "Sign Ghana is served", "text": f"{p['signal']}: “{p['text']}” ({p['page']})"})
     ag = ai.get("accepts_ghana_customers")
     if ag:
-        jurisdiction.append({"label": "Cogni's reading", "text": f"{ag['answer']}" + (f": “{ag['quote']}” ({ag['page']})" if ag.get("quote") else "") + ("" if ag.get("verified") else " [not confirmed on the page]")})
+        jurisdiction.append({"label": "Site's own wording", "text": f"{ag['answer']}" + (f": “{ag['quote']}” ({ag['page']})" if ag.get("quote") else "") + ("" if ag.get("verified") else " [not confirmed on the page]")})
     for a in apps.get("apps", []):
         if not a["in_ghana"]:
             jurisdiction.append({"label": "App not offered in Ghana", "text": f"{a['store']}: {a['name'] or a['id']}"})
@@ -244,7 +244,7 @@ def sections(report):
 # ---------------------------------------------------------------- the whole run for one entity
 def run_entity(entity, deps, progress=None, should_stop=None, resellers=None):
     """deps: find_site(name)->url|"", investigate(name,url)->payments dict, profile_fn(url,name,payments,pages_out)->profile,
-    review(name,url,known)->cogni result|None, search(query,n), get_json, get_raw, probe(url), reseller_fn(site)->row."""
+    search(query,n), get_json, get_raw, probe(url), reseller_fn(site)->row."""
     emit = progress or (lambda message: None)
     stopped = should_stop or (lambda: False)
     name, url = entity.get("name", ""), _clean(entity.get("input", ""))
@@ -304,20 +304,6 @@ def run_entity(entity, deps, progress=None, should_stop=None, resellers=None):
             report["apps"] = appstore.find(name or url, pages, deps.get("search"), deps.get("get_json"), deps.get("get_raw"))
         except Exception as error:
             report["apps"] = {"apps": [], "reviews": {}, "note": "App store lookup failed: " + str(error)[:80]}
-
-    if deps.get("review") and not stopped():
-        emit(f"{label}: Cogni is researching revenue, history and Ghana partners")
-        known = (f"domain {(business.get('domain_info') or {}).get('domain', '')}; TillScout found currencies {business.get('currencies', [])}; "
-                 f"payment methods {payments.get('methods', [])}; Ghana access check: {report['jurisdiction']['status']}; "
-                 f"apps {[a['name'] for a in report['apps']['apps']][:4]}; residency indicator {(business.get('residency') or {}).get('verdict', 'unknown')}")
-        try:
-            result = deps["review"](name or url, url, known)
-            if result and result.get("used"):
-                report["ai"] = result["data"]
-            elif result and result.get("error"):
-                report["errors"].append(result["error"])
-        except Exception as error:
-            report["errors"].append("Cogni research failed: " + str(error)[:100])
 
     if resellers and deps.get("reseller_fn") and not stopped():
         report["resellers"] = []

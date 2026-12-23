@@ -80,3 +80,11 @@ def common_urls(base_url):
     parsed = urlparse(base_url)
     root = f"{parsed.scheme}://{parsed.netloc}"
     return {root + path: path.strip("/").replace("-", " ") for path in COMMON_PATHS}
+
+
+def sitemap_addresses(robots_text, base_url):
+    """Sitemap addresses named in robots.txt, then the usual one."""
+    import re
+    found = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", robots_text or "")
+    usual = urljoin(base_url, "/sitemap.xml")
+    return list(dict.fromkeys(found + [usual]))[:4]

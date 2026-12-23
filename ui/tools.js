@@ -49,23 +49,6 @@ window.Tools = (() => {
     return (flags || []).length ? h("div", {}, flags.map((f) => h("span", { class: "flag", text: f }))) : null;
   }
 
-  function aiBlock(ai) {
-    if (!ai) return null;
-    if (!ai.used) return h("p", { class: "muted", text: "Cogni: " + (ai.error || "did not run") });
-    const p = ai.profile || {};
-    const facts = [fact("Business", p.business_name), fact("Legal name", p.legal_name), fact("Operator", p.operator), fact("Sector", p.sector),
-      fact("Location", p.location), fact("Trading since", p.trading_since), fact("Summary", p.description), fact("Website", p.website),
-      fact("Phones", p.phones), fact("Emails", p.emails), fact("Registration numbers", p.registration_numbers),
-      fact("Payment methods", p.payment_methods), fact("Note", p.note)].filter(Boolean).flat();
-    return h("div", {},
-      h("div", { class: "sub-h", text: "Cogni deep dive (" + (ai.visited || []).length + " pages read)" }),
-      facts.length ? h("dl", { class: "facts" }, facts) : h("p", { class: "muted", text: "Cogni found nothing it could back with a page." }),
-      (p.socials || []).map((s) => h("div", {}, h("span", { class: "muted", text: (s.platform || "Page") + "  " }), extLink(s.url))),
-      (ai.evidence || []).map((e) => h("div", { class: "quote" }, e.claim + ": ", "“" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "CHECKED" }))),
-      (ai.unconfirmed || []).map((e) => h("div", { class: "quote" }, e.claim + ": ", "“" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "UNCONFIRMED" }))),
-      ai.answer ? h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni reported" }), h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: ai.answer })) : null);
-  }
-
   /* ---------- business profile (investigation result and website list) ---------- */
   function signalList(title, signals, cls) {
     if (!(signals || []).length) return null;
@@ -76,7 +59,6 @@ window.Tools = (() => {
   function businessBody(biz) {
     if (biz.error) return [h("p", { class: "muted", text: biz.error })];
     const res = biz.residency || {};
-    const ai = biz.ai || {};
     const names = (biz.legal_names || []).map((n) => n.name);
     const people = biz.people || [];
     const kinds = Object.entries(biz.kinds || {}).map(([k, n]) => n + " " + k);
@@ -96,20 +78,17 @@ window.Tools = (() => {
         fact("Registration / TIN numbers", biz.registration_numbers), fact("Phones", biz.phones),
         fact("Phone countries", Object.entries(biz.phone_countries || {}).map(([c, n]) => c + " ×" + n)),
         fact("Emails", biz.email || biz.emails), fact("Technology", biz.technology),
-        fact("Cogni: country", ai.country), fact("Cogni: registered address", ai.registered_address), fact("Cogni: sector", ai.sector),
-        fact("Cogni: summary", ai.description),
       ].filter(Boolean).flat()),
     ];
     if ((biz.socials && Object.keys(biz.socials).length)) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Online presence" }),
       Object.entries(biz.socials).map(([k, v]) => h("div", {}, h("span", { class: "muted", text: k + "  " }), extLink(v)))));
     kids.push(h("div", {}, h("div", { class: "sub-h", text: "Owner, directors and managers" }),
       people.length ? people.map((p) => h("div", { class: "quote" }, h("b", { text: p.name }), " — " + p.role + "  ",
-        p.quote && !p.ai ? ["“…" + p.quote + "…” "] : null, p.page ? extLink(p.page, "source") : null,
-        p.ai ? h("span", { class: "ai-tag mono", text: "FOUND BY COGNI" }) : null))
-        : h("p", { class: "muted", text: "No owner or director was named on the pages read. Cogni's research and the registrar-general search are the next places to look." })));
+        p.quote ? ["“…" + p.quote + "…” "] : null, p.page ? extLink(p.page, "source") : null))
+        : h("p", { class: "muted", text: "No owner or director was named on the pages read. The Registrar General search is the next place to look." })));
     kids.push(h("div", {}, h("div", { class: "sub-h", text: "Locations" }),
       (biz.locations || []).length ? biz.locations.map((l) => h("div", { class: "quote" }, l.text, " ", h("span", { class: "muted", text: (l.country || "country unknown") + (l.gps ? " · " + l.gps : "") + "  " }),
-        l.page ? extLink(l.page, "source") : null, l.ai ? h("span", { class: "ai-tag mono", text: "FOUND BY COGNI" }) : null))
+        l.page ? extLink(l.page, "source") : null))
         : h("p", { class: "muted", text: "No address was found." }),
       (biz.map_links || []).map((m) => h("div", {}, extLink(m, "Map link")))));
     if ((biz.shipping || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Delivery and shipping" }),
@@ -127,15 +106,6 @@ window.Tools = (() => {
       (net.people || []).forEach((p) => kids.push(h("div", {}, h("div", { class: "sub-h", text: "In public pages: " + p.name + (p.role ? " (" + p.role + ")" : "") }),
         p.hits.length ? p.hits.map((x) => hitRow(x, h("span", { class: "ai-tag mono", text: x.linked ? "MENTIONS THE BUSINESS" : "SAME NAME ONLY" }))) : h("p", { class: "muted", text: "Nothing public was found." }),
         h("p", { class: "muted", text: p.note }))));
-      (net.person_reviews || []).forEach((r) => kids.push(h("div", {}, h("div", { class: "sub-h", text: "Cogni on " + r.person }),
-        r.error ? h("p", { class: "muted", text: r.error }) : null,
-        r.based_in ? h("p", { class: "muted", text: "Appears to be based in: " + r.based_in }) : null,
-        (r.other_businesses || []).map((b) => h("div", { class: "quote" }, h("b", { text: b.name }), " " + [b.role, b.country].filter(Boolean).join(" · ") + " ", b.page ? extLink(b.page, "source") : null,
-          h("span", { class: "ai-tag mono", text: b.verified ? "CHECKED" : "UNCONFIRMED" }))),
-        (r.interactions || []).map((i) => h("div", { class: "quote" }, h("b", { text: i.kind + ": " }), i.with + (i.what ? ", " + i.what : "") + " ", i.page ? extLink(i.page, "source") : null,
-          h("span", { class: "ai-tag mono", text: i.verified ? "CHECKED" : "UNCONFIRMED" }))),
-        (r.profiles || []).map((p) => h("div", {}, h("span", { class: "muted", text: (p.platform || "Page") + "  " }), extLink(p.url))),
-        r.note ? h("p", { class: "muted", text: r.note }) : null)));
       const rel = net.related || { sites: [], hits: [] };
       kids.push(h("div", {}, h("div", { class: "sub-h", text: "Other sites sharing its phone, email or registration number" }),
         rel.hits.length ? rel.hits.map((x) => hitRow(x, h("span", { class: "muted", text: "  shares " + x.kind + " " + x.identifier }))) : h("p", { class: "muted", text: "No other page was found carrying the same contact details." })));
@@ -172,11 +142,6 @@ window.Tools = (() => {
         reg.search_url ? h("div", { class: "row-actions" }, h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: () => api().open_link(reg.search_url) }, "Open the Registrar General search")) : null));
     }
     if (biz.domain_info) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Domain, hosting and certificate" }), siteFacts(biz.domain_info)));
-    if ((ai.evidence || []).length || (ai.unconfirmed || []).length) kids.push(h("div", {}, h("div", { class: "sub-h", text: "Cogni's evidence (" + (ai.visited || 0) + " pages read)" }),
-      (ai.evidence || []).map((e) => h("div", { class: "quote" }, e.claim + ": “" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "CHECKED" }))),
-      (ai.unconfirmed || []).map((e) => h("div", { class: "quote" }, e.claim + ": “" + e.quote + "” ", extLink(e.page, "source"), h("span", { class: "ai-tag mono", text: "UNCONFIRMED" })))));
-    if ((biz.image_text || []).length) kids.push(h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: "What Cogni read from screenshots" }),
-      biz.image_text.map((t) => h("pre", { class: "mono muted", style: "white-space:pre-wrap;font-size:12px", text: t.page + "\n" + t.text }))));
     kids.push(h("p", { class: "muted", text: "Site crawl: " + (biz.pages_read || 0) + " pages read (" + kinds.join(", ") + ")" + ((biz.crawl || {}).skipped ? "; " + biz.crawl.skipped + " could not be read" : "") + "." }));
     return kids;
   }
@@ -201,7 +166,6 @@ window.Tools = (() => {
         pay ? h("div", {}, h("div", { class: "sub-h", text: "Payment check" }),
           h("dl", { class: "facts" }, [fact("Channel", pay.channel), fact("Methods", pay.methods), fact("Providers", pay.providers)].filter(Boolean).flat())) : null,
         row.payments_error ? h("p", { class: "muted", text: "Payment check: " + row.payments_error }) : null,
-        aiBlock(row.profile),
         row.business ? h("div", {}, h("div", { class: "sub-h", text: "Business profile" }), businessBody(row.business)) : null,
         row.business_error ? h("p", { class: "muted", text: "Business profile: " + row.business_error }) : null));
   }
@@ -244,8 +208,8 @@ window.Tools = (() => {
         row.link ? [h("dt", { text: "Link in bio" }), h("dd", {}, extLink(row.link))] : null,
         fact("Ghana evidence", row.ghana_signals), fact("Business evidence", row.business_signals), fact("Found by", row.queries)].filter(Boolean).flat()),
       (row.videos || []).length ? h("div", {}, h("span", { class: "muted", text: "Videos: " }), row.videos.slice(0, 3).map((v, i) => [extLink(v.url, "video " + (i + 1)), " "])) : null,
-      row.site ? h("div", {}, h("div", { class: "sub-h", text: "Website in bio" }), flagChips(row.site.flags), siteFacts(row.site)) : null,
-      aiBlock(row.profile_ai));
+      row.site ? h("div", {}, h("div", { class: "sub-h", text: "Website in bio" }), flagChips(row.site.flags), siteFacts(row.site)) : null
+    );
   }
 
   function renderTiktokResult(batch) {

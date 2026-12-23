@@ -67,7 +67,7 @@ def business_rows(biz):
         for item in res.get(key, []):
             rows.append(["Residency signal", label, item["signal"], item.get("page", "")])
     for p in biz.get("people", []):
-        rows.append(["Owner or director", p["name"], p["role"] + (" (found by Cogni)" if p.get("ai") else ""), p.get("page", "")])
+        rows.append(["Owner or director", p["name"], p["role"], p.get("page", "")])
     for l in biz.get("locations", []):
         rows.append(["Location", l.get("country") or "unknown", l["text"], l.get("page", "")])
     for n in biz.get("legal_names", []):
@@ -87,11 +87,6 @@ def business_rows(biz):
     for person in net.get("people", []):
         for hit in person.get("hits", []):
             rows.append(["Person in public pages", person["name"], ("Mentions the business. " if hit["linked"] else "Same name only. ") + hit["title"], hit["url"]])
-    for review in net.get("person_reviews", []):
-        for b in review.get("other_businesses", []):
-            rows.append(["Other business (Cogni)", review["person"], f"{b['name']} {b['role']} {b['country']} " + ("checked" if b["verified"] else "unconfirmed"), b["page"]])
-        for i in review.get("interactions", []):
-            rows.append(["Public dealing (Cogni)", review["person"], f"{i['kind']}: {i['with']} {i['what']} " + ("checked" if i["verified"] else "unconfirmed"), i["page"]])
     for hit in (net.get("related") or {}).get("hits", []):
         rows.append(["Shares contact details", f"{hit['kind']} {hit['identifier']}", hit["title"], hit["url"]])
     for t in net.get("trackers", []):
@@ -106,11 +101,6 @@ def business_rows(biz):
         rows.append(["Former person", p["name"], p["role"], ""])
     for name in (net.get("subdomains") or {}).get("names", []):
         rows.append(["Subdomain", name, "", ""])
-    ai = biz.get("ai") or {}
-    for e in ai.get("evidence", []):
-        rows.append(["Cogni evidence (checked)", e["claim"], e["quote"], e["page"]])
-    for e in ai.get("unconfirmed", []):
-        rows.append(["Cogni evidence (unconfirmed)", e["claim"], e["quote"], e["page"]])
     return rows
 
 
@@ -175,15 +165,6 @@ SITE_HEADERS = ["Domain", "Registrar", "Registered", "Age (years)", "Expires", "
                 "Name servers", "IP address", "Hosting network", "Hosting country", "Certificate issuer", "Certificate valid to",
                 "First seen online", "Server", "Technology", "Emails on site", "Phones on site", "Social accounts",
                 "Registration / TIN numbers", "Places mentioned", "Flags", "Notes"]
-AI_HEADERS = ["Cogni: business name", "Cogni: operator", "Cogni: location", "Cogni: sector", "Cogni: summary", "Cogni: payment methods"]
-
-
-def _ai_columns(profile):
-    profile = (profile or {}).get("profile") or {}
-    return [profile.get("business_name", ""), profile.get("operator", "") or profile.get("legal_name", ""), profile.get("location", ""),
-            profile.get("sector", ""), profile.get("description", ""), _join(profile.get("payment_methods", []))]
-
-
 BIZ_HEADERS = ["Residency indicator", "Residency confidence", "Owners and directors", "Locations", "Company names", "Business model",
                "Registration / TIN (profile)", "Pages crawled", "Social pages", "Other sites sharing its contacts", "Complaints or warnings found", "Former contacts (old site copies)"]
 
@@ -207,25 +188,25 @@ def biz_columns(biz):
 
 
 def bulk_table(batch):
-    headers = (["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers"] + BIZ_HEADERS + AI_HEADERS)
+    headers = (["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers"] + BIZ_HEADERS)
     rows = []
     for row in batch.get("rows", []):
         pay = row.get("payments") or {}
         rows.append([row.get("name", ""), row.get("input", "")] + site_columns(row.get("info")) +
-                    [pay.get("channel", ""), _join(pay.get("methods", [])), _join(pay.get("providers", []))] + biz_columns(row.get("business")) + _ai_columns(row.get("profile")))
+                    [pay.get("channel", ""), _join(pay.get("methods", [])), _join(pay.get("providers", []))] + biz_columns(row.get("business")))
     return headers, rows
 
 
 def tiktok_table(batch):
     headers = ["Handle", "TikTok page", "Name", "Followers", "Bio", "Link in bio", "Phones", "Emails", "WhatsApp", "Ghana evidence",
-               "Business evidence", "Confidence", "Found by search", "Video links"] + SITE_HEADERS + AI_HEADERS
+               "Business evidence", "Confidence", "Found by search", "Video links"] + SITE_HEADERS
     rows = []
     for row in batch.get("rows", []):
         rows.append(["@" + row.get("handle", ""), row.get("url", ""), row.get("name", ""), row.get("followers", ""), row.get("bio", ""),
                      row.get("link", ""), _join(row.get("phones", [])), _join(row.get("emails", [])), _join(row.get("whatsapp", [])),
                      _join(row.get("ghana_signals", [])), _join(row.get("business_signals", [])), row.get("confidence", ""),
                      _join(row.get("queries", [])), _join(v["url"] for v in row.get("videos", []))] +
-                    (site_columns(row.get("site")) if row.get("site") else [""] * len(SITE_HEADERS)) + _ai_columns(row.get("profile_ai")))
+                    (site_columns(row.get("site")) if row.get("site") else [""] * len(SITE_HEADERS)))
     return headers, rows
 
 
@@ -277,14 +258,4 @@ def export_batch(batch, path, fmt):
     workbook = Workbook()
     workbook.remove(workbook.active)
     _sheet(workbook, "TikTok accounts" if batch.get("kind") == "tiktok" else "Websites", headers, rows, [24] * len(headers))
-    evidence = []
-    for row in batch.get("rows", []):
-        profile = row.get("profile") or row.get("profile_ai") or {}
-        who = row.get("domain") or "@" + row.get("handle", "")
-        for item in profile.get("evidence", []):
-            evidence.append([who, "checked", item["claim"], item["quote"], item["page"]])
-        for item in profile.get("unconfirmed", []):
-            evidence.append([who, "unconfirmed", item["claim"], item["quote"], item["page"]])
-    if evidence:
-        _sheet(workbook, "Cogni evidence", ["Subject", "Status", "Claim", "Quote", "Page"], evidence, [26, 14, 50, 70, 50])
     workbook.save(path)

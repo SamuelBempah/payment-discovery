@@ -3,7 +3,7 @@ import os
 
 from .paths import data_dir
 
-DEFAULTS = {"max_pages": 20, "use_browser": True, "auto_update": True, "full_profile": True, "crawl_pages": 120, "crawl_minutes": 7, "deep_trace": True, "crawl_workers": 8, "remote_mode": "always", "remote_device": "", "remote_name": ""}
+DEFAULTS = {"max_pages": 40, "use_browser": True, "auto_update": True, "full_profile": True, "crawl_pages": 120, "crawl_minutes": 7, "deep_trace": True, "crawl_workers": 8, "remote_mode": "always", "remote_device": "", "remote_name": ""}
 
 
 def _file():
