@@ -1,50 +1,181 @@
 Cards:
-  - Visa
-  - Mastercard
-  - American Express
-  - Amex
-  - Verve
-  - credit card
-  - debit card
+- Visa
+- Mastercard
+- American Express
+- Amex
+- Verve
+- credit card
+- debit card
+- Maestro
+- UnionPay
+- JCB
+- Diners Club
+- Discover
+- debit/credit card
+- card payment
+- pay by card
+- pay with card
 Digital wallets:
-  - Apple Pay
-  - Google Pay
-  - PayPal
-  - Samsung Pay
-  - Amazon Pay
+- Apple Pay
+- Google Pay
+- PayPal
+- Samsung Pay
+- Amazon Pay
+- Skrill
+- Neteller
+- Payoneer
+- Cash App
+- Venmo
+- Zelle
+- Alipay
+- WeChat Pay
+- Shop Pay
+- Samsung Wallet
+- Apple Wallet
 Mobile money:
-  - MTN MoMo
-  - MoMo
-  - Mobile Money
-  - Vodafone Cash
-  - Telecel Cash
-  - AirtelTigo Money
-  - M-Pesa
-  - Orange Money
+- MTN MoMo
+- MoMo
+- Mobile Money
+- Vodafone Cash
+- Telecel Cash
+- AirtelTigo Money
+- M-Pesa
+- Orange Money
+- MoMo Pay
+- MoMo merchant
+- MTN Mobile Money
+- Telecel Money
+- AT Money
+- AirtelTigo Cash
+- G-Money
+- GMoney
+- Zeepay
+- '*170#'
+- '*711#'
+- mobile wallet
+- pay with momo
+- momo number
+- send to momo
+- Tigo Cash
+- Airtel Money
+- Chipper Cash
+- OPay
+- PalmPay
+- Ezeewallet
 Bank transfer:
-  - bank transfer
-  - direct debit
-  - wire transfer
-  - EFT
-  - GhIPSS
-  - SEPA
+- bank transfer
+- direct debit
+- wire transfer
+- EFT
+- GhIPSS
+- SEPA
+- bank deposit
+- pay into our account
+- account number
+- bank details
+- banking details
+- standing order
+- RTGS
+- SWIFT
+- IBAN
+- pay via bank
+- direct bank
+- bank draft
+- GhIPSS instant pay
+- e-zwich
+- eZwich
 Buy now pay later:
-  - Klarna
-  - Afterpay
-  - Affirm
+- Klarna
+- Afterpay
+- Affirm
+- Sezzle
+- Zip Pay
+- Tabby
+- Tamara
+- Payflex
+- Mobicred
+- pay later
+- installment
+- instalment
+- layaway
+- lay-by
+- pay in 3
+- pay in four
+- hire purchase
 Cash and physical:
-  - cash on delivery
-  - pay on delivery
-  - pay in store
-  - pay with cash
-  - payment with cash
-  - cash payment
-  - pay in cash
-  - cheque
+- cash on delivery
+- pay on delivery
+- pay in store
+- pay with cash
+- payment with cash
+- cash payment
+- pay in cash
+- cheque
+- cash only
+- cash at the till
+- cash at the counter
+- pay at the counter
+- pay at the office
+- pay on arrival
+- pay on pickup
+- pay at pickup
+- cash on pickup
+- pay at the door
+- walk-in payment
+- pay at reception
+- pay at checkout in store
+- pay at branch
+- cash deposit
 Invoice:
-  - invoice
-  - purchase order
+- invoice
+- purchase order
+- pro forma
+- proforma
+- net 30
+- net 14
+- credit terms
+- pay by invoice
+- invoice payment
+- billing statement
+- account customers
 Digital assets:
-  - Bitcoin
-  - crypto
-  - USDT
+- Bitcoin
+- crypto
+- USDT
+- Ethereum
+- USDC
+- Tether
+- Binance Pay
+- cryptocurrency
+- stablecoin
+Online checkout:
+- online payment
+- pay online
+- secure checkout
+- payment link
+- pay now
+- checkout page
+- hosted checkout
+- payment gateway
+- payment portal
+- e-commerce payments
+- pay via link
+- click to pay
+Subscriptions and recurring:
+- recurring payment
+- auto-renew
+- standing instruction
+- direct debit mandate
+- subscription billing
+- billed monthly
+- billed annually
+In-person card and POS:
+- POS machine
+- card terminal
+- chip and pin
+- contactless payment
+- tap to pay
+- card on delivery
+- pay by card in store
+- pos available
+- mobile pos

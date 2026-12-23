@@ -76,10 +76,11 @@ def sitemap_links(xml, base_url, limit=400):
     return found
 
 
-def common_urls(base_url):
+def common_urls(base_url, extra=()):
     parsed = urlparse(base_url)
     root = f"{parsed.scheme}://{parsed.netloc}"
-    return {root + path: path.strip("/").replace("-", " ") for path in COMMON_PATHS}
+    paths = list(COMMON_PATHS) + ["/" + p.strip().lstrip("/") for p in extra if p.strip()]
+    return {root + path: path.strip("/").replace("-", " ") for path in paths}
 
 
 def sitemap_addresses(robots_text, base_url):
@@ -88,3 +89,22 @@ def sitemap_addresses(robots_text, base_url):
     found = re.findall(r"(?im)^\s*sitemap:\s*(\S+)", robots_text or "")
     usual = urljoin(base_url, "/sitemap.xml")
     return list(dict.fromkeys(found + [usual]))[:4]
+
+
+def forwarding_address(html, base_url):
+    """Where a page that only forwards sends the visitor (meta refresh, or a one-line script). None for a normal page."""
+    import re
+    soup = BeautifulSoup(html or "", "lxml")
+    if len(soup.get_text(" ", strip=True)) > 400 or len(soup.find_all("a")) > 12:
+        return None
+    meta = soup.find("meta", attrs={"http-equiv": re.compile("refresh", re.I)})
+    if meta and meta.get("content"):
+        match = re.search(r"url\s*=\s*['\"]?([^'\";]+)", meta["content"], re.I)
+        if match:
+            return urljoin(base_url, match.group(1).strip())
+    for script in soup.find_all("script"):
+        code = script.get_text()
+        match = re.search(r"(?:window\.|document\.|top\.)?location(?:\.href|\.replace)?\s*(?:=|\()\s*['\"]([^'\"]+)['\"]", code)
+        if match and not match.group(1).startswith(("#", "javascript:")):
+            return urljoin(base_url, match.group(1))
+    return None

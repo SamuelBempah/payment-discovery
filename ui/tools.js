@@ -206,7 +206,13 @@ window.Tools = (() => {
       row.bio ? h("div", { class: "acct-bio", text: row.bio }) : null,
       h("dl", { class: "facts" }, [fact("Phones", row.phones), fact("Emails", row.emails), fact("WhatsApp", (row.whatsapp || []).map((n) => "+" + n)),
         row.link ? [h("dt", { text: "Link in bio" }), h("dd", {}, extLink(row.link))] : null,
-        fact("Ghana evidence", row.ghana_signals), fact("Business evidence", row.business_signals), fact("Found by", row.queries)].filter(Boolean).flat()),
+        fact("Ghana evidence", row.ghana_signals), fact("Business evidence", row.business_signals), fact("Found by", row.queries),
+        row.payment ? fact("Payment mode (from the account)", row.payment.channel) : null,
+        row.payment ? fact("Payment named", row.payment.methods) : null,
+        row.payment ? fact("How it takes orders", (row.payment.cues || []).map((c) => c.what)) : null,
+        row.payment && (row.payment.payment_links || []).length ? [h("dt", { text: "Payment links" }), h("dd", {}, row.payment.payment_links.map((l) => [extLink(l.url, l.text || l.url), " "]))] : null,
+        fact("Phone networks", Object.entries(row.phone_networks || {}).map(([n, v]) => n + " " + v.join(", "))),
+        row.hub && (row.hub.links || []).length ? [h("dt", { text: "Link-in-bio page" }), h("dd", {}, row.hub.links.slice(0, 8).map((l) => [h("span", { class: "muted", text: l.kind + " " }), extLink(l.url, l.text || l.url), h("br")]))] : null].filter(Boolean).flat()),
       (row.videos || []).length ? h("div", {}, h("span", { class: "muted", text: "Videos: " }), row.videos.slice(0, 3).map((v, i) => [extLink(v.url, "video " + (i + 1)), " "])) : null,
       row.site ? h("div", {}, h("div", { class: "sub-h", text: "Website in bio" }), flagChips(row.site.flags), siteFacts(row.site)) : null
     );
@@ -310,7 +316,7 @@ window.Tools = (() => {
     });
     $("#bulk-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
     $("#tt-go").addEventListener("click", async () => {
-      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), show_window: $("#tt-show").checked });
+      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), breadth: $("#tt-breadth").value, scrolls: Number($("#tt-scrolls").value), show_window: $("#tt-show").checked });
       if (!out.ok) { toast(out.error); return; }
       $("#tt-live").replaceChildren();
       $("#tt-bar").style.transform = "scaleX(0.02)";

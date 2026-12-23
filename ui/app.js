@@ -428,6 +428,7 @@ function renderResult(result) {
       result.providers.map((row) => providerBlock(row, result.provider_evidence || []))));
   }
 
+  appendChanges(root, result);
   appendReading(root, result);
 
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Everything checked" }),
@@ -532,6 +533,15 @@ async function loadSettings() {
   $("#set-pages").value = settings.max_pages;
   $("#set-pages-val").textContent = settings.max_pages;
   $("#set-browser").checked = settings.use_browser;
+  $("#set-depth").value = settings.read_depth || "standard";
+  $("#set-delay").value = settings.page_delay === undefined ? 0.4 : settings.page_delay;
+  $("#set-delay-val").textContent = Number($("#set-delay").value).toFixed(1) + " s";
+  $("#set-scroll").checked = settings.scroll_pages !== false;
+  $("#set-expand").checked = settings.expand_sections !== false;
+  $("#set-banners").checked = settings.dismiss_banners !== false;
+  $("#set-mobile").checked = !!settings.mobile_view;
+  $("#set-skip").value = settings.skip_words || "";
+  $("#set-paths").value = settings.extra_paths || "";
   $("#set-autoupdate").checked = settings.auto_update;
   $("#set-deep-trace").checked = settings.deep_trace !== false;
   $("#set-workers").value = settings.crawl_workers || 8;
@@ -548,6 +558,7 @@ async function loadSettings() {
 }
 
 function queueSave() {
+  $("#set-delay-val").textContent = Number($("#set-delay").value).toFixed(1) + " s";
   $("#set-pages-val").textContent = $("#set-pages").value;
   $("#set-crawl-pages-val").textContent = $("#set-crawl-pages").value;
   $("#set-workers-val").textContent = $("#set-workers").value;
@@ -558,6 +569,14 @@ function queueSave() {
     await api().update_settings({
       max_pages: Number($("#set-pages").value),
       use_browser: $("#set-browser").checked,
+      read_depth: $("#set-depth").value,
+      page_delay: Number($("#set-delay").value),
+      scroll_pages: $("#set-scroll").checked,
+      expand_sections: $("#set-expand").checked,
+      dismiss_banners: $("#set-banners").checked,
+      mobile_view: $("#set-mobile").checked,
+      skip_words: $("#set-skip").value,
+      extra_paths: $("#set-paths").value,
       auto_update: $("#set-autoupdate").checked,
       deep_trace: $("#set-deep-trace").checked,
       crawl_workers: Number($("#set-workers").value),
@@ -572,6 +591,14 @@ function queueSave() {
   }, 350);
 }
 
+/* ---------- what changed since the last check ---------- */
+function appendChanges(root, result) {
+  const c = result.changes;
+  if (!c) return;
+  root.append(h("div", { class: "card ai-card" }, h("h3", {}, "Changes since the last check", h("span", { class: "ai-tag mono", text: (c.since || "").slice(0, 10) })),
+    c.items.length ? c.items.map((i) => h("div", { class: "quote" }, h("b", { text: i.kind.toUpperCase() + "  " }), i.text)) : h("p", { class: "muted", text: "Nothing has changed." })));
+}
+
 /* ---------- what the page reader looked at ---------- */
 const HOW_LABEL = { wording: "wording", "structured data": "structured data", logo: "payment logo", checkout: "checkout markup", number: "published details" };
 function appendReading(root, result) {
@@ -581,7 +608,7 @@ function appendReading(root, result) {
   const fact = (k, v) => (v === undefined || v === null || v === "" || (Array.isArray(v) && !v.length)) ? null : h("div", { class: "fact" }, h("dt", { text: k }), h("dd", { text: Array.isArray(v) ? v.join(", ") : String(v) }));
   const howCount = {};
   (result.evidence || []).forEach((e) => { const k = HOW_LABEL[e.how] || e.how || "wording"; howCount[k] = (howCount[k] || 0) + 1; });
-  kids.push(h("p", { class: "muted", text: "Read " + (cov.pages || 0) + " page(s): " + (cov.images || 0) + " image(s), " + (cov.scripts || 0) + " script(s), " + (cov.forms || 0) + " form(s) and " + (cov.structured || 0) + " structured data block(s)." + (cov.scripts_read ? " " + cov.scripts_read + " script file(s) opened and searched." : "") + (cov.pages_watched ? " Watched the network calls of " + cov.pages_watched + " page(s) in a browser." : "") + (cov.documents_read ? " " + cov.documents_read + " PDF(s) read." : "") + (cov.skipped ? " " + cov.skipped + " page(s) could not be opened." : "") }));
+  kids.push(h("p", { class: "muted", text: "Read " + (cov.pages || 0) + " page(s): " + (cov.images || 0) + " image(s), " + (cov.scripts || 0) + " script(s), " + (cov.forms || 0) + " form(s) and " + (cov.structured || 0) + " structured data block(s)." + (cov.scripts_read ? " " + cov.scripts_read + " script file(s) opened and searched." : "") + (cov.pictures_read ? " " + cov.pictures_read + " picture(s) read for words." : "") + (cov.pages_watched ? " Watched the network calls of " + cov.pages_watched + " page(s) in a browser." : "") + (cov.documents_read ? " " + cov.documents_read + " PDF(s) read." : "") + (cov.skipped ? " " + cov.skipped + " page(s) could not be opened." : "") }));
   if ((cov.js_only || []).length) kids.push(h("p", { class: "muted", text: "These pages draw themselves with JavaScript and gave almost no text, so payment details may be hidden from a plain read: " + cov.js_only.slice(0, 3).join(", ") }));
   const hows = Object.keys(howCount);
   if (hows.length) kids.push(h("p", { class: "muted", text: "Evidence came from: " + hows.map((k) => howCount[k] + " " + k).join(", ") + "." }));
@@ -591,6 +618,19 @@ function appendReading(root, result) {
     fact("Delivery", com.delivery ? "Mentioned" : ""), fact("Prices seen", com.prices ? com.prices + " (" + (com.currencies || []).join(", ") + ")" : ""),
     fact("Address clues", com.address), fact("Opening hours", com.hours ? "Mentioned" : ""), fact("Map embedded", com.map ? "Yes" : ""),
     fact("Linked documents", (com.documents || []).map((d) => d.text || d.url))));
+  const more = com.more || {};
+  const yn = (v) => v ? "Yes" : "";
+  const f = more.fields || {};
+  kids.push(h("dl", { class: "facts" },
+    fact("Card fields on the site", f.card), fact("Mobile money fields", f.momo), fact("Networks offered", f.networks),
+    fact("Trust badges", more.badges), fact("Policies found", more.policies), fact("Apps", more.apps), fact("Items for sale (estimate)", more.products || ""),
+    fact("Price range", more.prices && more.prices.count ? more.prices.lowest + " to " + more.prices.highest + " (" + more.prices.count + " prices)" : ""),
+    fact("Guest checkout", yn(more.guest_checkout)), fact("Subscriptions", yn(more.subscription)), fact("Donations", yn(more.donations)),
+    fact("Deposits or instalments", yn(more.deposit_or_instalments)), fact("Price on request only", yn(more.quote_only)), fact("Invoice or credit terms", yn(more.invoice_terms)),
+    fact("Wallet, top-up or loyalty", yn(more.loyalty_or_wallet)), fact("Page language", more.languages),
+    fact("Phone numbers by network", Object.entries(more.phones || {}).map(([n, v]) => n + " " + v.join(", "))),
+    fact("Registered facts on the page", Object.entries(more.org || {}).filter(([k]) => k !== "profiles").map(([k, v]) => k + ": " + v)),
+    fact("Profiles linked", (more.org || {}).profiles)));
   if ((result.ignored || []).length) kids.push(h("details", { class: "ai-sug" }, h("summary", { class: "muted", text: (result.ignored.length) + " mention(s) were left out on purpose" }),
     result.ignored.map((i) => h("div", { class: "quote" }, i.term + ": " + i.why + ". ", "“" + i.quote + "”"))));
   root.append(h("div", { class: "card ai-card" }, h("h3", {}, "What TillScout read", h("span", { class: "ai-tag mono", text: "COVERAGE" })), kids));
@@ -696,6 +736,16 @@ function wire() {
   });
   $("#cand-back").addEventListener("click", () => setStage("idle"));
   $("#cand-go").addEventListener("click", onCandidateGo);
+  ["run", "bulk", "pr", "tt"].forEach((id) => {
+    const button = $("#" + id + "-pause");
+    if (!button) return;
+    button.addEventListener("click", async () => {
+      const paused = button.dataset.paused === "1";
+      await (paused ? api().resume() : api().pause());
+      button.dataset.paused = paused ? "0" : "1";
+      button.textContent = paused ? "Pause" : "Resume";
+    });
+  });
   $("#run-stop").addEventListener("click", (e) => {
     setBusy(e.currentTarget, true, "Stopping…");
     api().stop();
@@ -703,6 +753,8 @@ function wire() {
   });
   $("#set-pages").addEventListener("input", queueSave);
   $("#set-browser").addEventListener("change", queueSave);
+  ["#set-depth", "#set-scroll", "#set-expand", "#set-banners", "#set-mobile"].forEach((id) => $(id).addEventListener("change", queueSave));
+  ["#set-delay", "#set-skip", "#set-paths"].forEach((id) => $(id).addEventListener("input", queueSave));
   $("#set-autoupdate").addEventListener("change", queueSave);
   $("#set-deep-trace").addEventListener("change", queueSave);
   $("#set-workers").addEventListener("input", queueSave);

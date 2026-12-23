@@ -3,7 +3,7 @@ import os
 
 from .paths import data_dir
 
-DEFAULTS = {"max_pages": 40, "use_browser": True, "auto_update": True, "full_profile": True, "crawl_pages": 120, "crawl_minutes": 7, "deep_trace": True, "crawl_workers": 8, "remote_mode": "always", "remote_device": "", "remote_name": ""}
+DEFAULTS = {"max_pages": 40, "read_depth": "standard", "scroll_pages": True, "expand_sections": True, "dismiss_banners": True, "mobile_view": False, "page_delay": 0.4, "skip_words": "", "extra_paths": "", "use_browser": True, "auto_update": True, "full_profile": True, "crawl_pages": 120, "crawl_minutes": 7, "deep_trace": True, "crawl_workers": 8, "remote_mode": "always", "remote_device": "", "remote_name": ""}
 
 
 def _file():
@@ -16,6 +16,15 @@ def _clean(values):
         cleaned["max_pages"] = max(3, min(40, int(values.get("max_pages", DEFAULTS["max_pages"]))))
     except (TypeError, ValueError):
         pass
+    cleaned["read_depth"] = values.get("read_depth") if values.get("read_depth") in ("quick", "standard", "thorough") else DEFAULTS["read_depth"]
+    for key in ("scroll_pages", "expand_sections", "dismiss_banners", "mobile_view"):
+        cleaned[key] = bool(values.get(key, DEFAULTS[key]))
+    try:
+        cleaned["page_delay"] = max(0.0, min(3.0, float(values.get("page_delay", DEFAULTS["page_delay"]))))
+    except (TypeError, ValueError):
+        pass
+    for key in ("skip_words", "extra_paths"):
+        cleaned[key] = "\n".join(line.strip()[:80] for line in str(values.get(key) or "").splitlines() if line.strip())[:1500]
     cleaned["use_browser"] = bool(values.get("use_browser", DEFAULTS["use_browser"]))
     cleaned["auto_update"] = bool(values.get("auto_update", DEFAULTS["auto_update"]))
     for key, low, high in (("crawl_pages", 20, 500), ("crawl_minutes", 1, 30)):

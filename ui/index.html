@@ -112,7 +112,7 @@
         </ol>
         <div class="bar"><div class="bar-fill" id="bar"></div></div>
         <div class="log mono" id="log" aria-live="polite"></div>
-        <div class="row-actions"><button id="run-stop" class="btn btn-ghost" type="button">Stop</button></div>
+        <div class="row-actions"><button id="run-pause" class="btn btn-ghost" type="button">Pause</button> <button id="run-stop" class="btn btn-ghost" type="button">Stop</button></div>
       </div>
 
       <div id="st-loading" class="stage center" hidden>
@@ -148,7 +148,7 @@
         <div class="bar"><div class="bar-fill" id="bulk-bar"></div></div>
         <p class="muted mono" id="bulk-note"></p>
         <div id="bulk-live" class="tool-live"></div>
-        <div class="row-actions"><button id="bulk-stop" class="btn btn-ghost" type="button">Stop and keep what is done</button></div>
+        <div class="row-actions"><button id="bulk-pause" class="btn btn-ghost" type="button">Pause</button> <button id="bulk-stop" class="btn btn-ghost" type="button">Stop and keep what is done</button></div>
       </div>
       <div id="bulk-result" class="stage wide" hidden></div>
     </section>
@@ -189,7 +189,7 @@
         <div class="bar"><div class="bar-fill" id="pr-bar"></div></div>
         <p class="muted mono" id="pr-note"></p>
         <div id="pr-live" class="tool-live"></div>
-        <div class="row-actions"><button id="pr-stop" class="btn btn-ghost" type="button">Stop and keep what is done</button></div>
+        <div class="row-actions"><button id="pr-pause" class="btn btn-ghost" type="button">Pause</button> <button id="pr-stop" class="btn btn-ghost" type="button">Stop and keep what is done</button></div>
       </div>
       <div id="pr-result" class="stage wide" hidden></div>
     </section>
@@ -207,6 +207,14 @@
             <label class="tool-label" for="tt-max">Profiles to read</label>
             <select id="tt-max" class="input input-sm"><option>20</option><option selected>40</option><option>80</option><option>150</option></select>
           </div>
+          <div class="tool-row">
+            <label class="tool-label" for="tt-scrolls">Scroll depth per search</label>
+            <select id="tt-scrolls" class="input input-sm"><option value="3">Short (3)</option><option value="5" selected>Normal (5)</option><option value="10">Long (10)</option><option value="20">Very long (20)</option></select>
+          </div>
+          <div class="tool-row">
+            <label class="tool-label" for="tt-breadth">Search breadth</label>
+            <select id="tt-breadth" class="input input-sm"><option value="standard" selected>Your phrases only</option><option value="deep">Plus 40 order and delivery phrases</option><option value="wide">Plus every niche in four cities (160+ phrases, slow)</option></select>
+          </div>
           <label class="check"><input id="tt-show" type="checkbox"><span>Show the TikTok window while it works <em class="muted">(off: it runs hidden, and the window only appears if TikTok needs you to complete a check or log in)</em></span></label>
           <p class="fine">TillScout works through TikTok slowly, like a person. If TikTok shows a security check or asks you to log in, the window opens so you can complete it, and TillScout carries on; it never tries to get around one. TikTok's terms limit automated collection, so use this for official, public-interest review and keep the searches modest.</p>
           <div class="row-actions"><button id="tt-go" class="btn btn-signal" type="button">Start</button></div>
@@ -220,7 +228,7 @@
         <div class="bar"><div class="bar-fill" id="tt-bar"></div></div>
         <p class="muted mono" id="tt-note"></p>
         <div id="tt-live" class="tool-live"></div>
-        <div class="row-actions"><button id="tt-login" class="btn btn-signal" type="button" hidden>I have logged in</button> <button id="tt-stop" class="btn btn-ghost" type="button">Stop and keep what is found</button></div>
+        <div class="row-actions"><button id="tt-login" class="btn btn-signal" type="button" hidden>I have logged in</button> <button id="tt-pause" class="btn btn-ghost" type="button">Pause</button> <button id="tt-stop" class="btn btn-ghost" type="button">Stop and keep what is found</button></div>
       </div>
       <div id="tt-result" class="stage wide" hidden></div>
     </section>
@@ -248,6 +256,25 @@
           <div class="slider">
             <input id="set-pages" type="range" min="3" max="40" step="1">
             <span id="set-pages-val" class="mono"></span>
+          </div>
+        </div>
+
+        <div class="card setting">
+          <div>
+            <h3>Reading depth</h3>
+            <p class="muted"><b>Quick</b>: pages and links only. <b>Standard</b>: also the site's script files, live network calls and hidden pages. <b>Thorough</b>: also reads the words inside banners and flyers and takes a picture of key pages and reads it (slower, uses more of this PC).</p>
+            <div class="ai-limit"><label for="set-depth">Depth</label>
+              <select id="set-depth" class="input input-sm"><option value="quick">Quick</option><option value="standard">Standard</option><option value="thorough">Thorough</option></select></div>
+            <div class="ai-limit"><label for="set-delay">Pause between pages</label>
+              <input id="set-delay" type="range" min="0" max="3" step="0.1"><span id="set-delay-val" class="mono"></span></div>
+            <label class="check"><input id="set-scroll" type="checkbox"><span>Scroll each page to the bottom so lazy-loaded content appears</span></label>
+            <label class="check"><input id="set-expand" type="checkbox"><span>Open FAQ and payment accordions and tabs before reading</span></label>
+            <label class="check"><input id="set-banners" type="checkbox"><span>Accept cookie banners that cover the page</span></label>
+            <label class="check"><input id="set-mobile" type="checkbox"><span>Load pages as a phone would (some sites show different content)</span></label>
+            <div class="ai-limit"><label for="set-skip">Never open addresses containing</label>
+              <textarea id="set-skip" class="input" rows="2" placeholder="one word per line, e.g. blog, careers" spellcheck="false"></textarea></div>
+            <div class="ai-limit"><label for="set-paths">Also try these paths</label>
+              <textarea id="set-paths" class="input" rows="2" placeholder="one per line, e.g. /momo, /how-we-work" spellcheck="false"></textarea></div>
           </div>
         </div>
 

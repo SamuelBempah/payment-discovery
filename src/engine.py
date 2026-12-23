@@ -5,16 +5,21 @@ from urllib.parse import urljoin
 
 import tldextract
 
-from . import signals
-from .discover import common_urls, find_links, rank_links, sitemap_addresses, sitemap_links
+from . import ocr, signals
+from .discover import common_urls, forwarding_address, find_links, rank_links, sitemap_addresses, sitemap_links
 from .extract import load_keywords
-from .fetcher import get_page, requests_made
+from .fetcher import get_page, page_picture, requests_made
 from .providers import find_provider_signals, load_providers, summarise_providers
 from .find_website import confident_match, rank_candidates, search_payment_snippets, search_websites, tidy_name
 from .score import classify_channel, infer_channel, summarise
 
 
 SHOP_PLATFORMS = {"WooCommerce", "Shopify", "Magento", "OpenCart", "PrestaShop", "BigCommerce", "Wix Stores", "Squarespace Commerce", "Ecwid"}
+
+
+def _skipped(url, options):
+    low = url.lower()
+    return any(w and w.lower() in low for w in options.get("skip_words", []))
 
 
 def _fetch_text(url, limit=1_500_000):
@@ -29,6 +34,15 @@ def _fetch_bytes(url):
         return got.content if got.status_code == 200 else None
     except Exception:
         return None
+
+
+# what to read: the Settings "reading depth" picks a set of these
+DEFAULT_OPTIONS = {"skip_words": [], "extra_paths": [], "scripts": True, "network": True, "images": False, "pictures": False, "follow_redirects": True, "hidden_pages": True}
+DEPTHS = {
+    "quick": {"scripts": False, "network": False, "images": False, "pictures": False, "hidden_pages": False},
+    "standard": {"scripts": True, "network": True, "images": False, "pictures": False, "hidden_pages": True},
+    "thorough": {"scripts": True, "network": True, "images": True, "pictures": True, "hidden_pages": True},
+}
 
 
 class Stopped(Exception):
@@ -58,9 +72,10 @@ def pick_site(company_name):
 
 
 def investigate(company_name, website, progress=None, should_stop=None,
-                max_pages=20, use_browser=True, delay=0.4, profiler=None):
+                max_pages=20, use_browser=True, delay=0.4, profiler=None, options=None):
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
+    options = dict(DEFAULT_OPTIONS, **(options or {}))
     shown_name = company_name
     company_name = tidy_name(company_name)
 
@@ -92,10 +107,21 @@ def investigate(company_name, website, progress=None, should_stop=None,
 
     step("site", f"Opening {website}", 4)
     home = get_page(website, use_browser=use_browser)
+    if home["ok"] and options["follow_redirects"]:
+        for _ in range(2):  # a page that only forwards (meta refresh or a script) hides the real site behind it
+            target = forwarding_address(home["html"], home["url"])
+            if not target or target == home["url"]:
+                break
+            step("site", f"Following the page to {target}", 5)
+            moved = get_page(target, use_browser=use_browser)
+            if not moved["ok"]:
+                break
+            home = moved
+            website = moved["url"]
 
     if home["ok"]:
         pages.append({"url": home["url"], "html": home["html"], "source": "company website"})
-        links = find_links(home["html"], home["url"])
+        links = {u: t for u, t in find_links(home["html"], home["url"]).items() if not _skipped(u, options)}
         best = rank_links(links, max_pages=max_pages)
         step("pages", f"Found {len(links)} links; reading the {len(best)} most promising", 20)
 
@@ -110,7 +136,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
         deeper = {}
         for page in pages[1:]:
             for url, text in find_links(page["html"], page["url"]).items():
-                if url not in seen and url not in deeper:
+                if url not in seen and url not in deeper and not _skipped(url, options):
                     deeper[url] = text
         second = rank_links(deeper, max_pages=max(max_pages // 2, 3))
         second = second[:max(0, max_pages * 2 - len(pages))]
@@ -122,8 +148,10 @@ def investigate(company_name, website, progress=None, should_stop=None,
         # payment pages are often not linked from the home page: read the sitemaps and try the usual addresses
         known = {p["url"].rstrip("/") for p in pages} | {s["url"].rstrip("/") for s in skipped}
         hidden = {}
-        robots = get_page(urljoin(home["url"], "/robots.txt"), use_browser=False)
-        queue = sitemap_addresses(robots["html"] if robots["ok"] else "", home["url"])
+        queue = []
+        if options["hidden_pages"]:
+            robots = get_page(urljoin(home["url"], "/robots.txt"), use_browser=False)
+            queue = sitemap_addresses(robots["html"] if robots["ok"] else "", home["url"])
         for address in queue:
             if len(queue) > 8:
                 break
@@ -134,9 +162,9 @@ def investigate(company_name, website, progress=None, should_stop=None,
             nested = [u for u in found if u.lower().split("?")[0].endswith(".xml")]
             queue.extend(u for u in nested[:3] if u not in queue)
             hidden.update({u: t for u, t in found.items() if u not in nested})
-        for url, text in common_urls(home["url"]).items():
+        for url, text in (common_urls(home["url"], options["extra_paths"]) if options["hidden_pages"] else {}).items():
             hidden.setdefault(url, text)
-        hidden = {u: t for u, t in hidden.items() if u.rstrip("/") not in known}
+        hidden = {u: t for u, t in hidden.items() if u.rstrip("/") not in known and not _skipped(u, options)}
         third = rank_links(hidden, max_pages=max(max_pages // 2, 6))
         for item, extra in read_all(third, "Trying", 69, 71):
             if extra["ok"] and len(extra["html"]) > 200:
@@ -153,6 +181,26 @@ def investigate(company_name, website, progress=None, should_stop=None,
 
     step("search", "Searching public sources for payment information", 72)
     pages.extend(search_payment_snippets(company_name, company_domain))
+
+    picture_pages = []
+    if status == "ok" and (options["images"] or options["pictures"]) and ocr.available() and not stopped():
+        if options["images"]:
+            step("score", "Reading the words inside banners, flyers and price pictures", 84)
+            picture_pages += ocr.read_images(ocr.candidate_images(pages, limit=14), _fetch_bytes, limit=14, should_stop=stopped,
+                                             progress=lambda m: emit({"stage": "score", "message": m, "percent": 85}))
+        if options["pictures"] and use_browser:
+            shots = [home["url"]] + [p["url"] for p in pages[1:] if any(w in p["url"].lower() for w in ("pay", "checkout", "how", "deliver", "faq", "price"))][:2]
+            for number, target in enumerate(shots, start=1):
+                if stopped():
+                    break
+                step("score", f"Taking a picture of {target} and reading it", 86 + number)
+                png = page_picture(target)
+                text = ocr.read_bytes(png) if png else ""
+                if ocr.worth_reading(text):
+                    picture_pages.append(ocr.as_page(text, target + "#screenshot", kind="screenshot"))
+        pages.extend(picture_pages)
+    elif (options["images"] or options["pictures"]) and not ocr.available():
+        skipped.append({"url": "(pictures)", "error": "Picture reading is not installed in this build"})
 
     step("score", "Reading page code, logos, structured data, checkout markup and wording", 88)
     keywords = load_keywords()
@@ -174,26 +222,26 @@ def investigate(company_name, website, progress=None, should_stop=None,
         provider_evidence.extend(find_provider_signals(checked["html"], checked["url"], checked["source"], providers))
     provider_evidence.extend(analysis["provider_signals"])
     bundles = 0
-    if status == "ok" and not stopped():
+    if status == "ok" and options["scripts"] and not stopped():
         step("score", "Reading the site's script files for payment integrations", 91)
         for url in signals.script_urls(pages):
             body = _fetch_text(url)
             if body:
                 bundles += 1
                 provider_evidence.extend(signals.scan_script(body, url, home["url"], providers))
-        if use_browser and not stopped():
-            step("score", "Watching what the checkout pages contact while they load", 92)
-            targets = [home["url"]] + [p["url"] for p in pages[1:] if any(w in p["url"].lower() for w in ("checkout", "cart", "pay", "order", "shop", "book"))][:2]
-            watched = 0
-            for target in targets:
-                contacted = requests_made(target)
-                if contacted:
-                    watched += 1
-                    provider_evidence.extend(signals.from_requests(contacted, target, providers))
-            analysis["coverage"]["pages_watched"] = watched
+    if status == "ok" and use_browser and options["network"] and not stopped():
+        step("score", "Watching what the checkout pages contact while they load", 92)
+        targets = [home["url"]] + [p["url"] for p in pages[1:] if any(w in p["url"].lower() for w in ("checkout", "cart", "pay", "order", "shop", "book"))][:2]
+        watched = 0
+        for target in targets:
+            contacted = requests_made(target)
+            if contacted:
+                watched += 1
+                provider_evidence.extend(signals.from_requests(contacted, target, providers))
+        analysis["coverage"]["pages_watched"] = watched
     analysis["coverage"]["scripts_read"] = bundles
     provider_rows = summarise_providers(provider_evidence, providers, company_domain)
-    coverage = dict(analysis["coverage"], documents_read=len(extra_docs), skipped=len(skipped))
+    coverage = dict(analysis["coverage"], documents_read=len(extra_docs), skipped=len(skipped), pictures_read=len(picture_pages))
 
     rows = summarise(evidence, company_domain)
     channel, channel_source, channel_basis = classify_channel(rows), "methods", []

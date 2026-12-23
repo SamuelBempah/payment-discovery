@@ -528,6 +528,137 @@ def frame_urls(pages, limit=6):
     return found[:limit]
 
 
+
+# ---------------------------------------------------------------- more page features
+CARD_FIELD = re.compile(r"card[-_ ]?(?:number|no|num)|cc[-_]?(?:number|num|exp|csc|cvc)|\bcvv\b|\bcvc\b|security[-_ ]?code|expir(?:y|ation)|cardholder|name[-_ ]on[-_ ]card", re.I)
+MOMO_FIELD = re.compile(r"momo|mobile[-_ ]?money|wallet[-_ ]?number|mobile[-_ ]?number|msisdn|voucher[-_ ]?code|network", re.I)
+BADGES = [
+    (r"pci[-\s]?dss|pci compliant", "PCI DSS compliant wording"), (r"verified by visa|visa secure", "Verified by Visa"),
+    (r"mastercard (?:secure ?code|identity check)|securecode", "Mastercard SecureCode"), (r"3-?d secure|3ds\b", "3-D Secure"),
+    (r"ssl (?:secured?|encrypt\w*)|256-?bit|secure checkout|secure payment|100% secure", "Secure-payment wording"),
+    (r"norton secured|mcafee secure|trustpilot", "Trust badge"), (r"money[- ]back guarantee|buyer protection", "Buyer protection"),
+]
+POLICIES = [("Refund or return policy", r"refund polic|return polic|returns? (?:&|and) refunds?|money[- ]back|exchange polic"),
+            ("Delivery or shipping policy", r"delivery polic|shipping polic|delivery (?:&|and) returns|delivery information|shipping information"),
+            ("Terms and conditions", r"terms (?:&|and) conditions|terms of (?:service|use|sale)|conditions of sale"),
+            ("Privacy policy", r"privacy polic|data protection"), ("Cancellation policy", r"cancell?ation polic|cancel(?:lation)? terms"),
+            ("Payment policy", r"payment (?:polic|terms|methods|options)|how to pay|ways to pay")]
+APP_LINK = re.compile(r"play\.google\.com/store/apps/details\?id=([\w.]+)|apps\.apple\.com/[\w/.-]*id(\d+)", re.I)
+GUEST = re.compile(r"guest checkout|checkout as (?:a )?guest|continue as guest", re.I)
+SUBSCRIPTION = re.compile(r"per (?:month|year|week)|/ ?(?:mo|month|yr|year)\b|monthly|annual(?:ly)?|free trial|cancel anytime", re.I)
+DONATE = re.compile(r"donat(?:e|ion)s?\b|support our work|give now", re.I)
+DEPOSIT = re.compile(r"deposit|part[- ]payment|pay (?:half|50%|\d+%) (?:first|upfront|now)|installments?|instalments?|pay in parts|layaway|lay-by", re.I)
+QUOTE_ONLY = re.compile(r"request (?:a )?quote|contact us for (?:a )?(?:price|pricing|quote)|price on request|call for price|get in touch for pricing", re.I)
+INVOICE_WORDS = re.compile(r"pay(?:able)? (?:by|via|through) invoice|invoice payment|proforma|pro-forma|purchase order|net ?(?:30|15|60)|credit terms", re.I)
+LOYALTY = re.compile(r"loyalty (?:points|programme|program)|reward points|store credit|wallet balance|top[- ]?up", re.I)
+
+
+def form_fields(soup):
+    """Does the site itself collect card details or a mobile money number? (Strong proof of on-site payment, not just a link out.)"""
+    card, momo, networks = [], [], []
+    for field in soup.find_all(["input", "select", "textarea"]):
+        blob = " ".join(str(field.get(a, "")) for a in ("name", "id", "placeholder", "autocomplete", "aria-label", "data-stripe", "data-card"))
+        if re.search(r"cc-(?:number|exp|csc)", blob, re.I) or (CARD_FIELD.search(blob) and field.get("type", "text") != "hidden"):
+            card.append(_norm_space(blob)[:60])
+        elif MOMO_FIELD.search(blob) and field.name != "textarea":
+            momo.append(_norm_space(blob)[:60])
+        if field.name == "select":
+            options = " ".join(o.get_text(" ", strip=True) for o in field.find_all("option"))
+            for network in ("MTN", "Vodafone", "Telecel", "AirtelTigo", "AT Money"):
+                if network.lower() in options.lower() and network not in networks:
+                    networks.append(network)
+    return {"card": card[:4], "momo": momo[:4], "networks": networks}
+
+
+def organisation_data(soup):
+    """schema.org Organization / LocalBusiness / Store facts: name, tax id, phone, address, profiles, opening hours."""
+    info = {}
+    wanted = {"name", "legalname", "taxid", "vatid", "telephone", "email", "foundingdate", "priceRange".lower(), "currenciesaccepted", "openinghours", "areaserved"}
+
+    def walk(node, depth=0):
+        if depth > 6:
+            return
+        if isinstance(node, dict):
+            kind = str(node.get("@type", ""))
+            if re.search(r"Organization|LocalBusiness|Store|Corporation|OnlineStore|Restaurant|Hotel|ProfessionalService", kind):
+                for key, value in node.items():
+                    if key.lower() in wanted and isinstance(value, (str, int, float)):
+                        info.setdefault(key.lower(), str(value)[:120])
+                address = node.get("address")
+                if isinstance(address, dict):
+                    info.setdefault("address", ", ".join(str(address.get(k, "")) for k in ("streetAddress", "addressLocality", "addressRegion", "addressCountry") if address.get(k))[:160])
+                same = node.get("sameAs")
+                if same:
+                    info.setdefault("profiles", [str(x) for x in (same if isinstance(same, list) else [same])][:8])
+            for value in node.values():
+                walk(value, depth + 1)
+        elif isinstance(node, list):
+            for item in node[:40]:
+                walk(item, depth + 1)
+    for tag in soup.find_all("script", attrs={"type": re.compile(r"ld\+json", re.I)}):
+        try:
+            walk(json.loads(tag.string or tag.get_text() or "null"))
+        except ValueError:
+            continue
+    return info
+
+
+def product_count(soup, raw):
+    """A rough count of items for sale: schema Product blocks, add-to-cart buttons, price tags."""
+    schema = len(re.findall(r'"@type"\s*:\s*"Product"', raw))
+    buttons = len(soup.find_all(["button", "a", "input"], string=re.compile(r"add to (?:cart|basket|bag)|buy now", re.I))) \
+        + len(soup.select("[data-product-id], [data-product_id], .add_to_cart_button, .product, li.product"))
+    return max(schema, buttons)
+
+
+def price_stats(text):
+    amounts = []
+    for match in PRICE.finditer(text):
+        digits = re.sub(r"[^\d.]", "", match.group(0).replace(",", ""))
+        try:
+            value = float(digits)
+        except ValueError:
+            continue
+        if 0 < value < 10_000_000:
+            amounts.append(value)
+    if not amounts:
+        return {}
+    amounts.sort()
+    return {"count": len(amounts), "lowest": amounts[0], "highest": amounts[-1], "median": amounts[len(amounts) // 2]}
+
+
+def extra_facts(page, soup, raw, text):
+    lower = text.lower()
+    out = {"fields": form_fields(soup), "org": organisation_data(soup), "badges": [], "policies": [], "apps": [], "products": product_count(soup, raw),
+           "prices": price_stats(text), "guest_checkout": bool(GUEST.search(text)), "subscription": bool(SUBSCRIPTION.search(text) and PRICE.search(text)),
+           "donations": bool(DONATE.search(text)), "deposit_or_instalments": bool(DEPOSIT.search(text)), "quote_only": bool(QUOTE_ONLY.search(text)),
+           "invoice_terms": bool(INVOICE_WORDS.search(text)), "loyalty_or_wallet": bool(LOYALTY.search(text))}
+    for pattern, label in BADGES:
+        if re.search(pattern, lower):
+            out["badges"].append(label)
+    haystack = lower + " " + " ".join(str(a.get("href", "")).lower() for a in soup.find_all("a"))
+    for label, pattern in POLICIES:
+        if re.search(pattern, haystack):
+            out["policies"].append(label)
+    for match in APP_LINK.finditer(raw):
+        out["apps"].append("Google Play: " + match.group(1) if match.group(1) else "App Store: id" + match.group(2))
+    lang = soup.find("html")
+    out["language"] = (lang.get("lang") or "")[:10] if lang else ""
+    return out
+
+
+def phones_by_network(text):
+    """Ghana mobile numbers on the page grouped by network (an MTN number beside 'pay' is a MoMo wallet), masked to the last four digits."""
+    found = {}
+    for match in GH_MOBILE.finditer(text):
+        network = NETWORKS.get(match.group(1), "Other")
+        masked = "*" * 6 + match.group(3)
+        found.setdefault(network, [])
+        if masked not in found[network]:
+            found[network].append(masked)
+    return found
+
+
 # ---------------------------------------------------------------- putting it together
 def analyse(pages, keywords=None, providers=None):
     """pages: [{"url","html","source"}]. Returns evidence rows, provider signals, commerce facts and a coverage report."""
@@ -538,6 +669,9 @@ def analyse(pages, keywords=None, providers=None):
                 "address": [], "hours": False, "map": False}
     coverage = {"pages": 0, "images": 0, "scripts": 0, "forms": 0, "structured": 0, "text_chars": 0, "js_only": []}
     seen_docs = set()
+    more = {"fields": {"card": [], "momo": [], "networks": []}, "org": {}, "badges": [], "policies": [], "apps": [], "products": 0, "prices": {},
+            "guest_checkout": False, "subscription": False, "donations": False, "deposit_or_instalments": False, "quote_only": False,
+            "invoice_terms": False, "loyalty_or_wallet": False, "languages": [], "phones": {}}
 
     for page in pages:
         html = page.get("html") or ""
@@ -571,6 +705,29 @@ def analyse(pages, keywords=None, providers=None):
             provider_signals.extend(payment_links(page, soup))
         evidence.extend(published_details(page, text))
 
+        if own_site:
+            extra = extra_facts(page, soup, html, text)
+            for key in ("card", "momo", "networks"):
+                more["fields"][key] = list(dict.fromkeys(more["fields"][key] + extra["fields"][key]))
+            for key, value in extra["org"].items():
+                more["org"].setdefault(key, value)
+            for key in ("badges", "policies", "apps"):
+                more[key] = list(dict.fromkeys(more[key] + extra[key]))
+            more["products"] = max(more["products"], extra["products"])
+            for key in ("guest_checkout", "subscription", "donations", "deposit_or_instalments", "quote_only", "invoice_terms", "loyalty_or_wallet"):
+                more[key] = more[key] or extra[key]
+            if extra["prices"] and (not more["prices"] or extra["prices"]["count"] > more["prices"]["count"]):
+                more["prices"] = extra["prices"]
+            if extra["language"] and extra["language"] not in more["languages"]:
+                more["languages"].append(extra["language"])
+            for network, numbers in phones_by_network(text).items():
+                more["phones"].setdefault(network, [])
+                more["phones"][network] = list(dict.fromkeys(more["phones"][network] + numbers))[:4]
+            # a card form on the page is proof of on-site card payment
+            if extra["fields"]["card"]:
+                evidence.append(_row(page, "Cards", "card details collected on the site", "payment form fields: " + ", ".join(extra["fields"]["card"][:3]), "structured data", "checkout"))
+            if extra["fields"]["momo"] and extra["fields"]["networks"]:
+                evidence.append(_row(page, "Mobile money", "mobile money entered on the site", "form fields: " + ", ".join(extra["fields"]["momo"][:2] + extra["fields"]["networks"]), "structured data", "checkout"))
         facts = commerce_facts(page, soup, html, text)
         if facts["platform"] and (not commerce["platform"] or commerce["platform"].startswith("WordPress")):
             commerce["platform"] = facts["platform"]
@@ -597,6 +754,7 @@ def analyse(pages, keywords=None, providers=None):
             best[key] = row
     evidence = list(best.values())
     commerce["address"] = commerce["address"][:3]
+    commerce["more"] = more
     return {"evidence": evidence, "provider_signals": provider_signals, "commerce": commerce, "coverage": coverage, "ignored": ignored[:30]}
 
 

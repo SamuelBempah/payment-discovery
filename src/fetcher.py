@@ -150,8 +150,74 @@ def launch_browser(playwright):
     raise last_error
 
 
+RENDER = {"scroll": True, "expand": True, "consent": True, "frames": True, "mobile": False}
+
+
+def set_render_options(**values):
+    RENDER.update({k: bool(v) for k, v in values.items() if k in RENDER})
+
+
+EXPAND_JS = """() => {
+  const want = /pay|faq|deliver|shipping|method|how to|more|terms|polic|checkout|mobile money|momo|card|billing|price|plan|refund|return|accept/i;
+  const nodes = [...document.querySelectorAll('[aria-expanded="false"], summary, .accordion-header, .accordion-button, .accordion-title, .faq-question, [data-toggle="collapse"], [data-bs-toggle="collapse"], [role="tab"], .tab, .tabs li, button')];
+  let done = 0;
+  for (const node of nodes) {
+    if (done >= 30) break;
+    const text = (node.innerText || node.textContent || '').trim();
+    if (!text || text.length > 90 || !want.test(text)) continue;
+    if (/^(buy|add to|checkout|pay now|sign|log ?in|submit|place order|subscribe|delete|remove|download)/i.test(text)) continue;
+    try { node.click(); done++; } catch (e) {}
+  }
+  document.querySelectorAll('details').forEach(d => { d.open = true; });
+  return done;
+}"""
+CONSENT_JS = """() => {
+  const boxes = document.querySelectorAll('[id*="cookie" i],[class*="cookie" i],[id*="consent" i],[class*="consent" i],[class*="gdpr" i],[id*="onetrust" i]');
+  for (const box of boxes) {
+    for (const b of box.querySelectorAll('button, a, [role="button"]')) {
+      const t = (b.innerText || '').trim();
+      if (/^(accept|agree|allow all|got it|ok|okay|i agree|accept all)/i.test(t)) { try { b.click(); return 1; } catch (e) {} }
+    }
+  }
+  return 0;
+}"""
+SHADOW_JS = """() => {
+  const out = [];
+  for (const el of document.querySelectorAll('*')) {
+    if (el.shadowRoot && out.length < 40) out.push(el.shadowRoot.innerHTML.slice(0, 60000));
+  }
+  return out;
+}"""
+
+
+def _scroll_through(page):
+    """Scroll to the bottom in steps until the page stops growing (lazy-loaded products, 'load more' lists, infinite scroll)."""
+    last = 0
+    for _ in range(14):
+        try:
+            height = page.evaluate("document.documentElement.scrollHeight")
+            page.evaluate("window.scrollTo(0, document.documentElement.scrollHeight)")
+        except Exception:
+            return
+        page.wait_for_timeout(450)
+        if height == last:
+            break
+        last = height
+    try:
+        page.evaluate("window.scrollTo(0, 0)")
+    except Exception:
+        pass
+
+
 def _render(browser, url, timeout):
-    page = browser.new_page()
+    context = None
+    if RENDER["mobile"]:
+        try:
+            context = browser.new_context(viewport={"width": 390, "height": 844}, device_scale_factor=2, is_mobile=True,
+                                          user_agent="Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Mobile Safari/537.36")
+        except Exception:
+            context = None
+    page = (context or browser).new_page()
     seen = []
     try:
         page.on("request", lambda request: seen.append(request.url) if len(seen) < 600 else None)
@@ -159,16 +225,89 @@ def _render(browser, url, timeout):
         pass
     try:
         response = page.goto(url, timeout=timeout * 1000, wait_until="load")
-        try:  # single-page sites draw their content after the first load: let the network settle, then scroll once
+        try:  # single-page sites draw their content after the first load: let the network settle
             page.wait_for_load_state("networkidle", timeout=5000)
         except Exception:
             pass
+        if RENDER["consent"]:
+            try:
+                page.evaluate(CONSENT_JS)
+            except Exception:
+                pass
+        if RENDER["scroll"]:
+            _scroll_through(page)
+        else:
+            try:
+                page.mouse.wheel(0, 4000)
+            except Exception:
+                pass
+        if RENDER["expand"]:
+            try:
+                if page.evaluate(EXPAND_JS):
+                    page.wait_for_timeout(500)
+            except Exception:
+                pass
+        page.wait_for_timeout(700)
+        html = page.content()
+        extras = []
         try:
-            page.mouse.wheel(0, 4000)
+            for shadow in page.evaluate(SHADOW_JS) or []:
+                extras.append(f'<div data-shadow-root="1">{shadow}</div>')
         except Exception:
             pass
-        page.wait_for_timeout(900)
-        return {"status": response.status if response else 0, "html": page.content(), "url": page.url, "requests": seen}
+        if RENDER["frames"]:
+            for frame in page.frames[1:6]:
+                try:
+                    inner = frame.evaluate("document.body ? document.body.innerHTML.slice(0, 150000) : ''")
+                    if inner and len(inner) > 80:
+                        extras.append(f'<div data-frame-url="{frame.url[:200]}">{inner}</div>')
+                except Exception:
+                    continue
+        if extras:
+            html = html.replace("</body>", "".join(extras) + "</body>") if "</body>" in html else html + "".join(extras)
+        return {"status": response.status if response else 0, "html": html, "url": page.url, "requests": seen}
+    finally:
+        try:
+            page.close()
+            if context:
+                context.close()
+        except Exception:
+            pass
+
+
+def page_picture(url, timeout=30, max_height=7000):
+    """A picture of the whole page (for reading text that is drawn rather than typed). None when no browser is available."""
+    if REMOTE["relay"] or not can_fetch(url):
+        return None
+    box = queue.Queue(1)
+    with _renderer.lock:
+        if _renderer.thread is None or not _renderer.thread.is_alive():
+            _renderer.thread = threading.Thread(target=_renderer._loop, daemon=True)
+            _renderer.thread.start()
+        _renderer.jobs.put((url, timeout, box, "shot", max_height))
+    try:
+        got = box.get(timeout=timeout + 90)
+    except queue.Empty:
+        return None
+    return got.get("png")
+
+
+def _shoot(browser, url, timeout, max_height):
+    page = browser.new_page(viewport={"width": 1280, "height": 900})
+    try:
+        page.goto(url, timeout=timeout * 1000, wait_until="load")
+        try:
+            page.wait_for_load_state("networkidle", timeout=4000)
+        except Exception:
+            pass
+        if RENDER["consent"]:
+            try:
+                page.evaluate(CONSENT_JS)
+            except Exception:
+                pass
+        _scroll_through(page)
+        height = min(int(page.evaluate("document.documentElement.scrollHeight") or 900), max_height)
+        return {"png": page.screenshot(type="png", clip={"x": 0, "y": 0, "width": 1280, "height": max(height, 300)}, full_page=True)}
     finally:
         try:
             page.close()
@@ -201,7 +340,8 @@ class _Renderer:
         try:
             while True:
                 try:
-                    url, timeout, box = self.jobs.get(timeout=45)
+                    job = self.jobs.get(timeout=45)
+                    url, timeout, box = job[:3]
                 except queue.Empty:
                     with self.lock:
                         if self.jobs.empty():
@@ -212,7 +352,7 @@ class _Renderer:
                     if browser is None:
                         playwright = sync_playwright().start()
                         browser = launch_browser(playwright)
-                    box.put(_render(browser, url, timeout))
+                    box.put(_shoot(browser, url, timeout, job[4]) if len(job) > 3 and job[3] == "shot" else _render(browser, url, timeout))
                 except Exception as error:
                     box.put({"error": str(error)[:160]})
                     try:

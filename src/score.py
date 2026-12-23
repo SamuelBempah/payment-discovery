@@ -8,9 +8,9 @@ POINTS = {
 
 ELECTRONIC = {
     "Cards", "Digital wallets", "Mobile money", "Bank transfer",
-    "Buy now pay later", "Digital assets",
+    "Buy now pay later", "Digital assets", "Online checkout", "Subscriptions and recurring",
 }
-OFFLINE = {"Cash and physical"}
+OFFLINE = {"Cash and physical", "In-person card and POS"}
 
 
 def label_source(found, company_domain):

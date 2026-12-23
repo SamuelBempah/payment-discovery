@@ -11,3 +11,6 @@ pytest
 dnspython
 python-docx
 pypdf
+rapidocr-onnxruntime
+pillow
+numpy

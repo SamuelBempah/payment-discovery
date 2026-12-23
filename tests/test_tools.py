@@ -769,3 +769,101 @@ def test_deeper_reading_scripts_requests_links_and_frames():
     assert {"Paystack", "WhatsApp catalog"} <= names
     assert signals.script_urls([page]) == ["https://s.test/static/checkout.js"]
     assert signals.frame_urls([page]) == ["https://s.test/pay-frame"]
+
+
+# ---- pictures, accounts, changes, controls ----
+def test_ocr_lines_are_put_back_in_reading_order_and_noise_is_dropped():
+    from src import ocr
+    box = lambda x, y: [[x, y], [x + 80, y], [x + 80, y + 20], [x + 0, y + 20]]  # noqa: E731
+    pieces = [(box(200, 12), "MoMo", 0.9), (box(10, 10), "Pay with", 0.9), (box(10, 60), "Visa", 0.95), (box(10, 120), "smudge", 0.2)]
+    assert ocr.lines_from(pieces) == ["Pay with MoMo", "Visa"]
+    assert ocr.worth_reading("Pay with MTN MoMo 0244123456") and not ocr.worth_reading("a b")
+    page = ocr.as_page("Cash on delivery <b>", "https://x.test/a.jpg#picture")
+    assert "&lt;b&gt;" in page["html"]
+
+
+def test_ocr_reads_a_generated_picture_when_installed():
+    from src import ocr
+    if not ocr.available():
+        return
+    from io import BytesIO
+    from PIL import Image, ImageDraw, ImageFont
+    image = Image.new("RGB", (700, 120), "white")
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 36)
+    except OSError:
+        return
+    ImageDraw.Draw(image).text((20, 30), "Cash on delivery Visa", fill="black", font=font)
+    buffer = BytesIO()
+    image.save(buffer, "PNG")
+    assert "delivery" in ocr.read_bytes(buffer.getvalue()).lower()
+
+
+def test_candidate_images_prefer_payment_pictures():
+    from src import ocr
+    html = '<img src="/logo.png"><img src="/img/how-to-pay-banner.jpg"><div style="background-image:url(/img/hero.jpg)"></div><img src="/x.svg">'
+    found = ocr.candidate_images([{"url": "https://s.test/", "html": html, "source": "company website"}])
+    assert found[0].endswith("how-to-pay-banner.jpg") and any(u.endswith("hero.jpg") for u in found) and not any(u.endswith("x.svg") for u in found)
+
+
+def test_forwarding_pages_are_followed():
+    from src import discover
+    assert discover.forwarding_address('<meta http-equiv="refresh" content="0; url=/shop/">', "https://a.test/") == "https://a.test/shop/"
+    assert discover.forwarding_address('<script>window.location.href = "https://b.test/home"</script>', "https://a.test/") == "https://b.test/home"
+    assert discover.forwarding_address("<p>" + "word " * 200 + "</p>", "https://a.test/") is None
+
+
+def test_tiktok_account_payment_reading_and_link_in_bio():
+    from src import social
+    row = {"name": "Ama", "bio": "Accra | DM to order | delivery nationwide | pay on delivery or MoMo 0244123456", "videos": [{"caption": "Visa accepted"}],
+           "link": "https://linktr.ee/ama", "phones": ["+233244123456"]}
+    fetch = lambda url: {"ok": True, "url": url, "html": '<a href="https://ama.test">Shop</a><a href="https://wa.me/233244123456">Chat</a><a href="https://paystack.com/pay/ama">Pay</a>'}  # noqa: E731
+    out = social.enrich_row(row, fetch)
+    assert out["payment"]["channel"] == "Both" and "Visa" in out["payment"]["methods"]
+    assert any(c["what"] == "Orders by direct message" for c in out["payment"]["cues"])
+    assert out["payment"]["payment_links"] and social.best_website(out) == "https://ama.test"
+    assert out["phone_networks"] == {"MTN": ["******456"]} and "0244123456" not in str(out["payment"])
+    assert "233244123456" in out["whatsapp"]
+    assert len(social.expand_queries(["a"], "wide")) > 100 and social.expand_queries(["a", "a"]) == ["a"]
+
+
+def test_changes_since_last_check():
+    from src import compare
+    old = {"channel": "Online", "status": "ok", "created": "2026-01-01", "methods": [{"term": "Visa"}], "providers": [{"provider": "Paystack"}], "commerce": {"platform": "WooCommerce"}}
+    new = {"channel": "Both", "status": "ok", "methods": [{"term": "Visa"}, {"term": "cash on delivery"}], "providers": [], "commerce": {"platform": "Shopify"}}
+    texts = [i["text"] for i in compare.changes(old, new)["items"]]
+    assert "Payment method now found: cash on delivery" in texts and "Provider no longer found: Paystack" in texts
+    assert any("changed from Online to Both" in t for t in texts) and any("WooCommerce to Shopify" in t for t in texts)
+    assert compare.changes(None, new) is None
+
+
+def test_more_page_facts_forms_badges_policies():
+    from src import signals
+    html = ('<html lang="en"><form><input name="cardnumber"><input autocomplete="cc-exp"><select name="network"><option>MTN</option></select><input name="momo_number"></form>'
+            '<p>Secure checkout. Refund policy. Terms and conditions. Pay in instalments. GHS 50 GHS 200.</p></html>')
+    result = signals.analyse(_one_page(html), {})
+    more = result["commerce"]["more"]
+    assert more["fields"]["card"] and "MTN" in more["fields"]["networks"] and more["deposit_or_instalments"]
+    assert "Refund or return policy" in more["policies"] and more["prices"]["highest"] == 200
+    assert {"card details collected on the site", "mobile money entered on the site"} <= {e["term"] for e in result["evidence"]}
+
+
+def test_reading_depth_settings_are_cleaned(tmp_path, monkeypatch):
+    from src import settings
+    monkeypatch.setenv("TILLSCOUT_HOME", str(tmp_path))
+    cleaned = settings._clean({"read_depth": "bogus", "page_delay": 99, "skip_words": " blog \n\n careers ", "mobile_view": 1})
+    assert cleaned["read_depth"] == "standard" and cleaned["page_delay"] == 3.0 and cleaned["skip_words"] == "blog\ncareers" and cleaned["mobile_view"] is True
+
+
+def test_engine_respects_skip_words_and_depth(monkeypatch):
+    from src import engine
+    home = {"ok": True, "url": "https://s.test/", "html": '<a href="/blog/pay-with-visa">Pay</a><a href="/payment">Payment</a>'}
+    opened = []
+
+    def fake(url, use_browser=True):
+        opened.append(url)
+        return home if url == "https://s.test/" else {"ok": True, "url": url, "html": "<p>x</p>"}
+    monkeypatch.setattr(engine, "get_page", fake)
+    monkeypatch.setattr(engine, "search_payment_snippets", lambda *a, **k: [])
+    engine.investigate("S", "https://s.test/", use_browser=False, delay=0, options={**engine.DEPTHS["quick"], "skip_words": ["blog"]})
+    assert "https://s.test/payment" in opened and not any("blog" in u for u in opened) and not any(u.endswith("/checkout") for u in opened)

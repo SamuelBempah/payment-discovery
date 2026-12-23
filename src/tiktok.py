@@ -352,24 +352,24 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
 
 
 def _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai):
+    from . import social
+    from .fetcher import get_page
     deep = [r for r in rows if not stopped()]
     for number, row in enumerate(deep, start=1):
-        if row["link"] and lookup_site and "tiktok.com" not in row["link"]:
-            say(f"Checking the website in @{row['handle']}'s bio", 70 + int(10 * number / max(len(deep), 1)))
+        say(f"Reading how @{row['handle']} takes orders and payment", 66 + int(4 * number / max(len(deep), 1)))
+        try:
+            social.enrich_row(row, lambda url: get_page(url, use_browser=False))
+        except Exception as error:
+            row["payment"] = {"methods": [], "cues": [], "channel": "Undetermined", "error": str(error)[:100]}
+    rows.sort(key=lambda r: (-(r.get("score") or 0), -(r.get("followers") or 0)))
+    for number, row in enumerate(deep, start=1):
+        target = social.best_website(row)
+        if target and lookup_site:
+            say(f"Checking the website of @{row['handle']}", 70 + int(10 * number / max(len(deep), 1)))
             try:
-                row["site"] = lookup_site(row["link"])
+                row["site"] = lookup_site(target)
             except Exception as error:
                 row["site_error"] = str(error)[:120]
-    if profile_ai:
-        for number, row in enumerate(deep, start=1):
-            if stopped():
-                break
-            say(f"Dwenlite deep dive: @{row['handle']}", 80 + int(20 * (number - 1) / max(len(deep), 1)))
-            try:
-                row["profile_ai"] = profile_ai(row)
-            except Exception as error:
-                row["profile_ai"] = {"used": False, "error": str(error)[:200]}
-            say(f"Finished @{row['handle']}", None, row)
     outcome["count"] = len(rows)
     outcome["stopped"] = stopped()
     notes[:] = list(dict.fromkeys(notes))  # the same message once, not once per search

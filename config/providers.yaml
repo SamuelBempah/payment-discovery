@@ -102,3 +102,131 @@ CyberSource:
   region: Global
   text: [CyberSource]
   code: [cybersource.com]
+Bsystems (BPay):
+  region: Ghana
+  text: [Bsystems, BPay]
+  code: [bsystems.com.gh]
+ECG and utility payments (PayEase):
+  region: Ghana
+  text: [PayEase]
+  code: [payease.com.gh]
+Appzone:
+  region: Africa
+  text: [Appzone]
+  code: [appzonegroup.com]
+Monnify:
+  region: Africa
+  text: [Monnify]
+  code: [monnify.com]
+Remita:
+  region: Africa
+  text: [Remita]
+  code: [remita.net]
+Paga:
+  region: Africa
+  text: [Paga]
+  code: [mypaga.com]
+Yoco:
+  region: Africa
+  text: [Yoco]
+  code: [yoco.com]
+Ozow:
+  region: Africa
+  text: [Ozow]
+  code: [ozow.com]
+PayFast:
+  region: Africa
+  text: [PayFast]
+  code: [payfast.co.za]
+Chipper Cash:
+  region: Africa
+  text: [Chipper Cash]
+  code: [chippercash.com]
+Kuda and Opay and Palmpay:
+  region: Africa
+  text: [OPay, PalmPay]
+  code: [opaycheckout.com, palmpay.com]
+Selar:
+  region: Africa
+  text: [Selar]
+  code: [selar.co, selar.com]
+Lemon Squeezy:
+  region: Global
+  text: [Lemon Squeezy]
+  code: [lemonsqueezy.com]
+Paddle:
+  region: Global
+  text: [Paddle]
+  code: [paddle.com, cdn.paddle.com]
+Gumroad:
+  region: Global
+  text: [Gumroad]
+  code: [gumroad.com]
+Shopify Payments:
+  region: Global
+  text: [Shopify Payments, Shop Pay]
+  code: [shopify.com/shopifycloud]
+Authorize.Net:
+  region: Global
+  text: [Authorize.Net]
+  code: [authorize.net]
+2Checkout (Verifone):
+  region: Global
+  text: [2Checkout, Verifone]
+  code: [2checkout.com, verifone.com]
+Amazon Pay:
+  region: Global
+  text: [Amazon Pay]
+  code: [payments.amazon.com, static-na.payments-amazon.com]
+Apple Pay:
+  region: Global
+  text: [Apple Pay]
+  code: [applepay.cdn-apple.com]
+Google Pay:
+  region: Global
+  text: [Google Pay]
+  code: [pay.google.com/gp/p/js]
+Skrill and Neteller:
+  region: Global
+  text: [Skrill, Neteller]
+  code: [skrill.com, neteller.com]
+Payoneer:
+  region: Global
+  text: [Payoneer]
+  code: [payoneer.com]
+Wise:
+  region: Global
+  text: [Wise]
+  code: [wise.com/pay]
+Revolut Pay:
+  region: Global
+  text: [Revolut Pay]
+  code: [revolut.com/pay]
+Coinbase Commerce and crypto gateways:
+  region: Global
+  text: [Coinbase Commerce, BitPay, NOWPayments, Binance Pay]
+  code: [commerce.coinbase.com, bitpay.com, nowpayments.io, pay.binance.com]
+Afterpay:
+  region: Global
+  text: [Afterpay, Clearpay]
+  code: [afterpay.com, clearpay.co.uk]
+Affirm:
+  region: Global
+  text: [Affirm]
+  code: [affirm.com]
+Sezzle:
+  region: Global
+  text: [Sezzle]
+  code: [sezzle.com]
+SumUp:
+  region: Global
+  text: [SumUp]
+  code: [sumup.com]
+PesaPal checkout (East Africa):
+  region: Africa
+  text: [iPay, Jambopay]
+  code: [ipayafrica.com, jambopay.com]
+Orange Money and MTN MoMo API:
+  region: Africa
+  text: [MoMo API, Orange Money Web Pay]
+  code: [momodeveloper.mtn.com, orange-money.com]

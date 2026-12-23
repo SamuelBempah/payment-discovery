@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import account, bulk, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, storage, tiktok, updater
+from src import account, bulk, compare, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, social, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import windowstate
@@ -34,6 +34,7 @@ class Api:
         self._tt_confirm = threading.Event()
         self._window = None
         self._stop = threading.Event()
+        self._paused = threading.Event()
         self._worker = None
         self._update_info = None
         self._installing = False
@@ -102,7 +103,21 @@ class Api:
         mode = "always" if relay else "off"
         fetcher.configure_remote(relay, mode, search=remote.make_search(relay) if relay else None)
         crawl.DEFAULT_WORKERS["n"] = settings["crawl_workers"]
+        fetcher.set_render_options(scroll=settings["scroll_pages"], expand=settings["expand_sections"], consent=settings["dismiss_banners"],
+                                   mobile=settings["mobile_view"])
         return settings
+
+    @staticmethod
+    def reading_options(settings):
+        """The engine's reading switches for the chosen depth, plus the officer's skip words and extra paths."""
+        options = dict(engine.DEPTHS[settings["read_depth"]])
+        options["skip_words"] = settings["skip_words"].splitlines()
+        options["extra_paths"] = settings["extra_paths"].splitlines()
+        return options
+
+    @staticmethod
+    def depth_pages(settings):
+        return {"quick": min(settings["max_pages"], 15), "standard": settings["max_pages"], "thorough": min(60, int(settings["max_pages"] * 1.5))}[settings["read_depth"]]
 
     def update_settings(self, values):
         return save_settings(values)
@@ -133,6 +148,7 @@ class Api:
         if self._worker is not None and self._worker.is_alive():
             return {"ok": False, "error": "An investigation is already running."}
         self._stop.clear()
+        self._paused.clear()
         self._worker = threading.Thread(target=self._run, args=(name, url), daemon=True)
         self._worker.start()
         return {"ok": True}
@@ -143,10 +159,16 @@ class Api:
             result = engine.investigate(
                 name, url,
                 progress=lambda event: self._push("onProgress", event),
-                should_stop=self._stop.is_set,
-                max_pages=settings["max_pages"],
+                should_stop=self._should_stop,
+                max_pages=self.depth_pages(settings),
                 use_browser=settings["use_browser"],
+                delay=settings["page_delay"],
+                options=self.reading_options(settings),
             )
+            try:
+                result["changes"] = compare.changes(compare.previous_run(result["domain"], storage.list_runs(), storage.get_run), result)
+            except Exception:
+                result["changes"] = None
             result["id"] = storage.save_run(result)
             self._push("onDone", result)
         except engine.Stopped:
@@ -169,9 +191,24 @@ class Api:
         account.forget_account()
         return {"ok": True, **account.status()}
 
+    def _should_stop(self):
+        """Checked between steps by every run: waits here while paused, and says True once Stop is pressed."""
+        while self._paused.is_set() and not self._stop.is_set():
+            time.sleep(0.25)
+        return self._stop.is_set()
+
     def stop(self):
         self._stop.set()
+        self._paused.clear()
         return {"ok": True}
+
+    def pause(self):
+        self._paused.set()
+        return {"ok": True, "paused": True}
+
+    def resume(self):
+        self._paused.clear()
+        return {"ok": True, "paused": False}
 
     # ---- history and export --------------------------------------------
     def history(self):
@@ -220,7 +257,7 @@ class Api:
     def _profiler(self, settings):
         """Builds the full business profile (whole-site crawl, owner, locations, residency) for one site."""
         def run(website, name, pages, payments=None, progress=None, should_stop=None):
-            stop = should_stop or self._stop.is_set
+            stop = should_stop or self._should_stop
             deep = settings.get("deep_trace", True)
             wider = (lambda prof, crawled, company, domain: network.trace(  # noqa: E731
                 prof, crawled, company, domain, progress=progress, should_stop=stop)) if deep else None
@@ -255,6 +292,7 @@ class Api:
         if self._busy():
             return {"ok": False, "error": "Something is already running."}
         self._stop.clear()
+        self._paused.clear()
         self._worker = threading.Thread(target=self._run_bulk, args=(list(self._pending_sites), options), daemon=True)
         self._worker.start()
         return {"ok": True}
@@ -265,12 +303,12 @@ class Api:
         investigate = None
         if options.get("payments"):
             investigate = lambda name, url: engine.investigate(  # noqa: E731
-                name, url, should_stop=self._stop.is_set, max_pages=min(settings["max_pages"], 10), use_browser=False)
+                name, url, should_stop=self._should_stop, max_pages=min(settings["max_pages"], 10), use_browser=False)
         try:
             batch = bulk.run_bulk(
                 sites, {"payments": bool(options.get("payments")), "wayback": True, "use_browser": settings["use_browser"],
                         "profiler": None, "title": str(options.get("title") or "Website list")[:80]},
-                progress=lambda event: self._push("onBulk", event), should_stop=self._stop.is_set,
+                progress=lambda event: self._push("onBulk", event), should_stop=self._should_stop,
                 investigate=investigate)
             batch["id"] = storage.save_batch(batch)
             self._push("onBulkDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"]})
@@ -315,13 +353,14 @@ class Api:
             return {"ok": False, "error": "Type at least one company name or website, or choose a list."}
         entities = entities[:25]
         self._stop.clear()
+        self._paused.clear()
         self._worker = threading.Thread(target=self._run_prospect, args=(entities, options), daemon=True)
         self._worker.start()
         return {"ok": True, "count": len(entities)}
 
     def _run_prospect(self, entities, options):
         settings = self._settings()
-        stop = self._stop.is_set
+        stop = self._should_stop
 
         def find_site(name):
             from src.find_website import rank_candidates, search_websites
@@ -404,6 +443,7 @@ class Api:
         if self._busy():
             return {"ok": False, "error": "Something is already running."}
         self._stop.clear()
+        self._paused.clear()
         self._tt_confirm.clear()
         self._worker = threading.Thread(target=self._run_tiktok, args=(options,), daemon=True)
         self._worker.start()
@@ -414,10 +454,12 @@ class Api:
 
     def _run_tiktok(self, options):
         settings = self._settings()
-        queries = [q for q in str(options.get("queries") or "").splitlines() if q.strip()] or None
-        common = dict(progress=lambda event: self._push("onTiktok", event), should_stop=self._stop.is_set,
+        queries = [q for q in str(options.get("queries") or "").splitlines() if q.strip()] or list(tiktok.DEFAULT_QUERIES)
+        queries = social.expand_queries(queries, options.get("breadth") or "standard")
+        common = dict(progress=lambda event: self._push("onTiktok", event), should_stop=self._should_stop,
                       lookup_site=lambda link: domaininfo.lookup(link, wayback=False, use_browser=settings["use_browser"]))
         maximum = int(options.get("max_profiles") or 40)
+        scrolls = max(2, min(30, int(options.get("scrolls") or 5)))
         relay = fetcher.REMOTE["relay"]
         if relay:
             self._push("onTiktok", {"message": f"Opening TikTok in the browser on {relay.name or 'the chosen computer'}.", "percent": 2})
@@ -425,12 +467,12 @@ class Api:
             self._push("onTiktok", {"message": self._remote_problem + " Using this PC's browser instead.", "percent": 2})
         try:
             if relay:  # the chosen computer's browser opens TikTok
-                batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, confirmed=self._tt_confirm, **common)
+                batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, scrolls=min(scrolls, 10), confirmed=self._tt_confirm, **common)
             else:
-                batch = tiktok.collect(queries, max_profiles=maximum, data_dir_path=data_dir(), show_window=bool(options.get("show_window")), **common)
+                batch = tiktok.collect(queries, max_profiles=maximum, scrolls=scrolls, data_dir_path=data_dir(), show_window=bool(options.get("show_window")), **common)
                 if relay and not batch["rows"] and any("could not be reached" in n for n in batch["notes"]):
                     self._push("onTiktok", {"message": f"This network blocks TikTok. Trying again through {relay.name or 'the remote computer'}.", "percent": 5})
-                    batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, **common)
+                    batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, scrolls=min(scrolls, 10), **common)
             batch["id"] = storage.save_batch(batch)
             self._push("onTiktokDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"], "notes": batch["notes"]})
         except Exception as error:
@@ -615,6 +657,20 @@ def selftest(report_path):
     check("ui files bundled", ui_files)
     check("keyword list bundled", keywords)
     check("payment provider list bundled", provider_list)
+    def picture_reading():
+        from io import BytesIO
+
+        from PIL import Image, ImageDraw
+        from src import ocr
+        assert ocr.available(), "OCR engine missing from the build"
+        image = Image.new("RGB", (600, 100), "white")
+        ImageDraw.Draw(image).text((20, 30), "PAY WITH MOMO", fill="black")
+        buffer = BytesIO()
+        image.save(buffer, "PNG")
+        ocr.read_bytes(buffer.getvalue())  # must run without raising; the default font is too small to rely on the words
+
+    check("picture reading", picture_reading)
+
     def signals_module():
         assert signals.analyse([{"url": "u", "html": "<p>Pay with MTN MoMo</p>", "source": "company website"}])["evidence"] is not None
 
