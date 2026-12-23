@@ -145,3 +145,29 @@ def test_a_wrong_model_name_heals_itself(monkeypatch):
     monkeypatch.setattr(httpx, "post", lambda url, **k: Reply(404 if "imaginary" in url else 200, answer("fine")))
     text, _ = gemini.research("question", 1, sleep=lambda s: None)
     assert text == "fine" and gemini.model_for("research") == "gemini-2.5-flash"
+
+
+def test_a_model_with_no_free_quota_is_dropped_for_the_next_one(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza" + "n" * 35)
+    gemini.set_models("gemini-9-flash", "")
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: Reply(200, {"models": [{"name": "models/gemini-9-flash", "supportedGenerationMethods": ["generateContent"]},
+                                                                                 {"name": "models/gemini-2.5-flash", "supportedGenerationMethods": ["generateContent"]}]}))
+    seen = []
+
+    def post(url, **k):
+        seen.append(url)
+        if "gemini-9-flash:" in url:
+            return Reply(429, {"error": {"message": "Quota exceeded for metric: free_tier_requests, limit: 0, model: gemini-9-flash", "status": "RESOURCE_EXHAUSTED"}})
+        return Reply(200, answer("worked"))
+    monkeypatch.setattr(httpx, "post", post)
+    text, _ = gemini.research("q", 1, sleep=lambda s: None)
+    assert text == "worked" and "gemini-9-flash" in gemini.bad_models() and gemini.model_for("research") == "gemini-2.5-flash"
+
+
+def test_repeated_rate_limits_wait_longer_and_then_explain_which_limit(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AIza" + "r" * 35)
+    waits = []
+    busy = Reply(429, {"error": {"message": "Quota exceeded for metric: generate_content_free_tier_requests, limit: 5, model: gemini-2.5-flash", "status": "RESOURCE_EXHAUSTED"}})
+    with pytest.raises(gemini.GeminiError) as caught:
+        gemini.research("q2", 1, sleep=waits.append, post=lambda *a, **k: busy)
+    assert "limit: 5" in str(caught.value) and max(waits) >= 60

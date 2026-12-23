@@ -33,7 +33,7 @@ DEFAULT_MODELS = {"research": "gemini-2.5-flash", "fast": "gemini-2.5-flash-lite
 MIN_GAP = {"research": 6.5, "fast": 4.5}  # seconds between requests (free tier: about 10 and 15 per minute)
 CACHE_SECONDS = 24 * 3600
 CACHE_MAX = 200
-MAX_RETRIES = 3
+MAX_RETRIES = 5
 MAX_WAIT = 90
 
 
@@ -41,7 +41,7 @@ class GeminiError(CogniError):
     pass
 
 
-STATE = {"models": {}, "available": None, "last": {"research": 0.0, "fast": 0.0}}
+STATE = {"models": {}, "available": None, "last": {"research": 0.0, "fast": 0.0}, "gap": {}}
 _lock = threading.Lock()
 
 
@@ -97,6 +97,17 @@ def set_models(research=None, fast=None):
     STATE["models"] = {k: v.strip() for k, v in (("research", research or ""), ("fast", fast or "")) if v and v.strip()}
 
 
+def bad_models():
+    return set(_read().get("bad", []))
+
+
+def mark_bad(model):
+    data = _read()
+    data["bad"] = sorted(set(data.get("bad", [])) | {model})
+    data.pop("auto", None)
+    _write(data)
+
+
 def model_for(kind):
     return STATE["models"].get(kind) or _read().get("auto", {}).get(kind) or DEFAULT_MODELS[kind]
 
@@ -148,7 +159,8 @@ def resolve_models(key=None, names=None, post=None):
             return {}
         names = [m.get("name", "").replace("models/", "") for m in reply.json().get("models", [])
                  if "generateContent" in (m.get("supportedGenerationMethods") or [])]
-    ranked = rank_models(names)
+    skip = bad_models()
+    ranked = {k: [n for n in v if n not in skip] for k, v in rank_models(names).items()}
     chosen = {}
     for kind in ("research", "fast"):
         for candidate in ranked[kind][:4]:
@@ -248,7 +260,7 @@ def _explain(reply):
     if code == 429:
         if "PerDay" in message or "per day" in message.lower():
             return "Today's free Gemini limit is used up. It resets at midnight Pacific time (about 8am in Ghana), or add billing to the key in Google AI Studio."
-        return "Gemini is busy (free per-minute limit)."
+        return "Gemini's free limit is still reached after waiting. " + (quota_detail(reply) or "Try again in a few minutes.")
     if code == 404:
         return "No Gemini model that works with this key was found. Check the key at aistudio.google.com or type a model name in Settings."
     if code >= 500:
@@ -269,7 +281,7 @@ def _retry_after(reply):
 
 def _pace(kind, sleep=time.sleep, now=time.time):
     with _lock:
-        wait = STATE["last"][kind] + MIN_GAP[kind] - now()
+        wait = STATE["last"][kind] + STATE["gap"].get(kind, MIN_GAP[kind]) - now()
         if wait > 0:
             sleep(wait)
         STATE["last"][kind] = now()
@@ -316,11 +328,22 @@ def _generate(kind, parts, tools=None, system=None, timeout=90, progress=None, s
                 if progress:
                     progress(f"Gemini: switching to {model_for(kind)}")
                 continue
+        if reply.status_code == 429 and re.search(r"limit:\s*0\b", reply.text):
+            # this model has no free quota on this key at all: stop using it and choose another
+            mark_bad(model)
+            STATE["models"].pop(kind, None)
+            if resolve_models(key).get(kind) and model_for(kind) != model:
+                if progress:
+                    progress(f"Gemini: {model} has no free quota here, switching to {model_for(kind)}")
+                continue
+            raise GeminiError(f"This key has no free quota for {model}. " + quota_detail(reply))
         wait = _retry_after(reply)
-        if reply.status_code == 429 and attempt < MAX_RETRIES and wait and wait <= MAX_WAIT and "PerDay" not in reply.text:
+        if reply.status_code == 429 and "PerDay" not in reply.text and attempt < MAX_RETRIES:
+            wait = min(MAX_WAIT, wait + 1 if wait else 15 * (attempt + 1))
+            STATE["gap"][kind] = min(25.0, STATE["gap"].get(kind, MIN_GAP[kind]) * 1.5)  # slow down from here on
             if progress:
-                progress(f"Gemini's free per-minute limit: waiting {int(wait) + 1} seconds")
-            sleep(wait + 1)
+                progress(f"Gemini's free limit: waiting {int(wait)} seconds, then trying again")
+            sleep(wait)
             continue
         if reply.status_code in (500, 502, 503, 504) and attempt < MAX_RETRIES:
             sleep(3 * (attempt + 1))
@@ -366,6 +389,16 @@ def status():
             "cached": used["cached"], "research_model": model_for("research"), "fast_model": model_for("fast")}
 
 
+def quota_detail(reply):
+    """The part of Google's quota message that says which limit was hit (no key in it)."""
+    try:
+        message = str(reply.json().get("error", {}).get("message", ""))
+    except Exception:
+        message = ""
+    match = re.search(r"Quota exceeded for metric[^\n]*", message)
+    return (match.group(0) if match else message)[:200]
+
+
 def connect(key):
     """Check the key with Google (listing models costs no quota), then save it."""
     key = re.sub(r"^(?i:bearer)\s+", "", (key or "").strip().strip("\"'`")).strip()
@@ -384,6 +417,7 @@ def connect(key):
     save_key(key)
     data = _read()
     data.pop("auto", None)  # a new key may have different models
+    data.pop("bad", None)
     _write(data)
     chosen = resolve_models(key, names)
     return {"models": [n for n in names if n.startswith("gemini")][:40], "chosen": chosen}
