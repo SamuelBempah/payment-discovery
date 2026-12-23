@@ -296,9 +296,10 @@ def status():
 
 def connect(key):
     """Check the key with Google (listing models costs no quota), then save it."""
-    key = (key or "").strip()
-    if not re.fullmatch(r"[A-Za-z0-9_\-]{20,80}", key):
-        raise GeminiError("That does not look like a Google AI Studio key. It is one long line of letters and numbers, usually starting with AIza.")
+    key = re.sub(r"^(?i:bearer)\s+", "", (key or "").strip().strip("\"'`")).strip()
+    key = re.sub(r"\s+", "", key)  # a key copied from a web page often carries a line break or space
+    if not re.fullmatch(r"[A-Za-z0-9_.~+/=\-]{16,300}", key):
+        raise GeminiError("That does not look like a Google AI Studio key. Copy the whole key from aistudio.google.com/apikey (no spaces); Google keys start with AIza or AQ.")
     try:
         reply = httpx.get(f"{BASE}/models", params={"pageSize": 200}, headers={"x-goog-api-key": key}, timeout=20)
     except httpx.HTTPError as error:

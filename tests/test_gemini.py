@@ -103,3 +103,14 @@ def test_settings_keep_provider_and_model_names_clean(tmp_path, monkeypatch):
     from src import settings
     out = settings.save_settings({"ai_provider": "nonsense", "gemini_model": "gemini 2.5 flash;rm -rf", "gemini_fast_model": "gemini-2.5-flash-lite"})
     assert out["ai_provider"] == "auto" and out["gemini_model"] == "gemini2.5flashrm-rf" and out["gemini_fast_model"] == "gemini-2.5-flash-lite"
+
+
+def test_newer_and_messy_key_formats_are_accepted(monkeypatch):
+    sent = {}
+
+    def get(url, params=None, headers=None, timeout=0):
+        sent["key"] = headers["x-goog-api-key"]
+        return Reply(200, {"models": []})
+    monkeypatch.setattr(httpx, "get", get)
+    gemini.connect('  "AQ.Ab8RN6' + "k" * 40 + '_-"\n')
+    assert sent["key"] == "AQ.Ab8RN6" + "k" * 40 + "_-"
