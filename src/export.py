@@ -199,13 +199,18 @@ def bulk_table(batch):
 
 def tiktok_table(batch):
     headers = ["Handle", "TikTok page", "Name", "Followers", "Bio", "Link in bio", "Phones", "Emails", "WhatsApp", "Ghana evidence",
-               "Business evidence", "Confidence", "Found by search", "Video links"] + SITE_HEADERS
+               "Business evidence", "Confidence", "Found by search", "Video links", "Payment mode", "Payment named", "How it takes orders", "Payment links",
+               "Phone networks", "Linked pages (platform, address, match)", "New in this run"] + SITE_HEADERS
     rows = []
     for row in batch.get("rows", []):
+        pay = row.get("payment") or {}
         rows.append(["@" + row.get("handle", ""), row.get("url", ""), row.get("name", ""), row.get("followers", ""), row.get("bio", ""),
                      row.get("link", ""), _join(row.get("phones", [])), _join(row.get("emails", [])), _join(row.get("whatsapp", [])),
                      _join(row.get("ghana_signals", [])), _join(row.get("business_signals", [])), row.get("confidence", ""),
-                     _join(row.get("queries", [])), _join(v["url"] for v in row.get("videos", []))] +
+                     _join(row.get("queries", [])), _join(v["url"] for v in row.get("videos", [])),
+                     pay.get("channel", ""), _join(pay.get("methods", [])), _join(c["what"] for c in pay.get("cues", [])), _join(l["url"] for l in pay.get("payment_links", [])),
+                     _join(f"{n} {', '.join(v)}" for n, v in (row.get("phone_networks") or {}).items()),
+                     _join(f"{p.get('platform')}: {p.get('url')} ({p.get('match', '')})" for p in row.get("profiles", [])), "Yes" if row.get("new") else ""] +
                     (site_columns(row.get("site")) if row.get("site") else [""] * len(SITE_HEADERS)))
     return headers, rows
 

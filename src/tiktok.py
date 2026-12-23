@@ -221,22 +221,142 @@ ANCHORS_JS = """() => [...document.querySelectorAll('a[href*="/@"]')].map(a => {
 })"""
 
 
+PACE = {"careful": 1.8, "normal": 1.0, "fast": 0.6}
+RATE_LIMIT = re.compile(r"too many requests|try again later|rate limit|temporarily (?:blocked|unavailable)|unusual (?:traffic|activity)|something went wrong|maximum number of attempts", re.I)
+PROFILE_DOM_JS = """() => {
+  const q = (s) => { const n = document.querySelector(s); return n ? (n.innerText || n.textContent || '').trim() : ''; };
+  const link = document.querySelector('[data-e2e="user-link"]');
+  const videos = [...document.querySelectorAll('a[href*="/video/"]')].slice(0, 16).map(a => ({
+    url: a.href, caption: ((a.querySelector('img') || {}).alt || a.getAttribute('title') || a.innerText || '').trim().slice(0, 300)}));
+  return {name: q('[data-e2e="user-subtitle"]') || q('h2[data-e2e="user-subtitle"]'), title: q('[data-e2e="user-title"]'), bio: q('[data-e2e="user-bio"]'),
+          followers: q('[data-e2e="followers-count"]'), likes: q('[data-e2e="likes-count"]'), link: link ? (link.href || link.innerText) : '', videos};
+}"""
+
+
+def parse_profile_dom(data):
+    """The profile as the page shows it (used when TikTok's embedded data is missing). {} when nothing readable."""
+    data = data or {}
+    if not (data.get("bio") or data.get("title") or data.get("name")):
+        return {}
+    link = str(data.get("link") or "")
+    match = re.search(r"[?&]q=([^&]+)", link)
+    if match:
+        from urllib.parse import unquote
+        link = unquote(match.group(1))
+    return {"handle": str(data.get("title", "")), "name": str(data.get("name", "")) or str(data.get("title", "")), "bio": str(data.get("bio", "")),
+            "verified": False, "followers": _count(data.get("followers")), "videos": len(data.get("videos") or []), "link": link,
+            "region": "", "business_account": False}
+
+
+def challenge_kind(text, status=None):
+    """What kind of stop TikTok is showing: 'captcha', 'login', 'limit' (too many requests) or '' (none)."""
+    low = str(text or "")[:2500]
+    if status in (403, 429):
+        return "limit"
+    if re.search(r"captcha|verify to continue|drag the slider|select 2 objects|puzzle|security check|rotate the", low, re.I):
+        return "captcha"
+    if RATE_LIMIT.search(low):
+        return "limit"
+    if login_wall(low):
+        return "login"
+    return ""
+
+
+def _alert_person(page, say, message, beep=True):
+    """Tell the person something needs them: a message in TillScout, a sound, and the browser window brought to the front."""
+    say(message, None, None, True)
+    if beep:
+        try:
+            import winsound
+            winsound.MessageBeep()
+        except Exception:
+            pass
+    try:
+        page.bring_to_front()
+    except Exception:
+        pass
+
+
+class Checkpoint:
+    """A small file that remembers an unfinished TikTok run (searches done, accounts found, accounts kept) so it can be continued."""
+
+    def __init__(self, path, queries):
+        self.path, self.queries = path, queries
+        self.state = {"queries": queries, "done": [], "seen": {}, "rows": [], "done_handles": [], "notes": []}
+
+    def load(self):
+        try:
+            with open(self.path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+            if saved.get("queries") == self.queries:
+                self.state = saved
+                return True
+        except Exception:
+            pass
+        return False
+
+    def save(self):
+        if not self.path:
+            return
+        try:
+            with open(self.path, "w", encoding="utf-8") as handle:
+                json.dump(self.state, handle)
+        except Exception:
+            pass
+
+    def clear(self):
+        try:
+            if self.path and os.path.exists(self.path):
+                os.remove(self.path)
+        except Exception:
+            pass
+
+
+def checkpoint_summary(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            saved = json.load(handle)
+        return {"queries": len(saved.get("queries", [])), "done": len(saved.get("done", [])), "found": len(saved.get("seen", {})), "kept": len(saved.get("rows", []))}
+    except Exception:
+        return None
+
+
 def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop=None, data_dir_path=".",
-            lookup_site=None, profile_ai=None, show_window=False, see=None):
-    """Run the whole TikTok pass. progress(event) gets {"message","percent","row"?}. Returns a batch dict."""
+            lookup_site=None, profile_ai=None, show_window=False, see=None, pace="normal", resume=False, skip_handles=(), social_browser=True,
+            confirmed=None, challenge_minutes=8, beep=True):
+    """Run the whole TikTok pass. progress(event) gets {"message","percent","row"?}. Returns a batch dict.
+    It never solves a check or login: it alerts you, waits while you do it, and carries on. After a block it slows down; if the block repeats it stops cleanly and keeps what it has."""
     from datetime import datetime, timezone
+
     from playwright.sync_api import sync_playwright
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
-    queries = [q.strip() for q in (queries or DEFAULT_QUERIES) if q.strip()][:20]
-    seen, notes = {}, []
-    rows = []
+    queries = [q.strip() for q in (queries or DEFAULT_QUERIES) if q.strip()][:200]
+    speed = {"factor": PACE.get(pace, 1.0)}
+    seen, notes, rows = {}, [], []
+    skip_handles = {h.lower() for h in skip_handles}
     outcome = {"kind": "tiktok", "title": "TikTok businesses", "created": datetime.now(timezone.utc).isoformat(),
                "queries": queries, "rows": rows, "notes": notes, "count": 0, "stopped": False}
+    checkpoint = Checkpoint(os.path.join(data_dir_path, "tiktok-checkpoint.json"), queries)
+    resumed = resume and checkpoint.load()
+    if resumed:
+        seen.update(checkpoint.state["seen"])
+        rows.extend(checkpoint.state["rows"])
+        notes.extend(checkpoint.state["notes"])
 
-    def say(message, percent=None, row=None):
-        emit({"message": message, "percent": percent, "row": row})
+    def say(message, percent=None, row=None, login=None):
+        event = {"message": message, "percent": percent, "row": row}
+        if login is not None:
+            event["login"] = login
+        emit(event)
 
+    def nap(page_, low, high):
+        page_.wait_for_timeout(int(random.randint(low, high) * speed["factor"]))
+
+    if resumed:
+        say(f"Continuing the earlier run: {len(checkpoint.state['done'])} searches and {len(rows)} accounts already done.", 1)
+    blocks = {"count": 0}
+    reader = None
     with sync_playwright() as playwright:
         profile_dir = os.path.join(data_dir_path, "tiktok-profile")
         holder = {"context": None, "page": None, "hidden": not show_window}
@@ -267,32 +387,84 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
             page_.wait_for_timeout(3000)
             return page_
 
-        page = open_browser(holder["hidden"])
-        context = holder["context"]
-        try:
-            for number, query in enumerate(queries, start=1):
-                if stopped():
+        def clear_with_person(page_, ready, kind):
+            """A check or login is showing: alert the person, wait for them, slow down afterwards. False if it was not cleared."""
+            blocks["count"] += 1
+            if confirmed is not None:
+                confirmed.clear()
+            speed["factor"] = min(4.0, speed["factor"] * 1.4)
+            wording = {"captcha": "a security check (CAPTCHA)", "login": "a login", "limit": "a 'too many requests' pause"}.get(kind, "a check")
+            if kind == "limit":
+                _alert_person(page_, say, "TikTok is asking TillScout to slow down. Waiting two minutes, then trying again (no action needed).", beep=False)
+                end = time.time() + 120
+                while time.time() < end and not stopped():
+                    page_.wait_for_timeout(2000)
+                return not stopped()
+            _alert_person(page_, say, f"TikTok is showing {wording}. Complete it yourself in the TikTok window (TillScout does not solve it). "
+                                      f"It carries on by itself, or click 'I have logged in'. Waiting up to {challenge_minutes} minutes.", beep=beep)
+            end = time.time() + challenge_minutes * 60
+            cleared = False
+            while time.time() < end and not stopped():
+                if confirmed is not None and confirmed.is_set():
+                    cleared = True
                     break
-                say(f"Searching TikTok: {query}", int(25 * (number - 1) / max(len(queries), 1)))
-                url = "https://www.tiktok.com/search/video?q=" + quote(query)
-                problem = goto_with_retry(page, url)
+                try:
+                    body = page_.inner_text("body", timeout=3000)
+                except Exception:
+                    body = ""
+                if ready(page_) and not challenge_kind(body):
+                    cleared = True
+                    break
+                page_.wait_for_timeout(2500)
+            say("Carrying on." if cleared else "That was not cleared in time.", None, None, False)
+            return cleared
+
+        def too_many_blocks():
+            if blocks["count"] >= 4:
+                notes.append("TikTok stopped TillScout several times, so it stopped here and kept what it had. Continue later with 'Continue the last unfinished run'.")
+                return True
+            return False
+
+        page = open_browser(holder["hidden"])
+        try:
+            todo = [q for q in queries if q not in checkpoint.state["done"]]
+            for number, query in enumerate(todo, start=1):
+                if stopped() or too_many_blocks():
+                    break
+                say(f"Searching TikTok: {query}", int(25 * (number - 1) / max(len(todo), 1)))
+                tag = query.lstrip("#").replace(" ", "") if query.startswith("#") else ""
+                url = ("https://www.tiktok.com/tag/" + quote(tag)) if tag else ("https://www.tiktok.com/search/video?q=" + quote(query))
+                try:
+                    problem = goto_with_retry(page, url)
+                except Exception as error:
+                    problem = str(error)[:100]
+                    if "closed" in problem.lower():
+                        page = open_browser(holder["hidden"])
                 if problem:
                     notes.append(problem if "could not be reached" in problem else f"Could not open the search for '{query}': {problem}")
                     if "could not be reached" in problem:
                         break  # the same problem would repeat for every search
                     continue
-                page.wait_for_timeout(3500)
+                nap(page, 3000, 4200)
                 has_results = lambda p: p.locator('a[href*="/@"]').count() > 0  # noqa: E731
-                if not has_results(page) and holder["hidden"]:
+                try:
+                    kind = challenge_kind(page.inner_text("body", timeout=3000)) if not has_results(page) else ""
+                except Exception:
+                    kind = ""
+                if not has_results(page) and holder["hidden"] and kind != "limit":
                     page = show_window_for_person(url)
-                if not has_results(page) and not _wait_for(page, has_results, say, stopped):
-                    notes.append(f"TikTok showed no results for '{query}' (a security check, a login wall, or nothing posted).")
-                    continue
+                if not has_results(page):
+                    if not clear_with_person(page, has_results, kind or "login"):
+                        notes.append(f"TikTok showed no results for '{query}' (a security check, a login wall, or nothing posted).")
+                        continue
+                    if kind == "limit":
+                        goto_with_retry(page, url)
+                        nap(page, 3000, 4200)
                 for _ in range(scrolls):
                     if stopped():
                         break
                     page.mouse.wheel(0, random.randint(900, 1400))
-                    page.wait_for_timeout(random.randint(1500, 2600))
+                    nap(page, 1500, 2600)
                 try:
                     anchors = page.evaluate(ANCHORS_JS)
                 except Exception:
@@ -303,55 +475,133 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                     known["text"] = (known["text"] + " " + entry["text"]).strip()[:800]
                     if query not in known["queries"]:
                         known["queries"].append(query)
+                checkpoint.state.update(done=checkpoint.state["done"] + [query], seen=seen, rows=rows, notes=list(notes))
+                checkpoint.save()
 
-            handles = sorted(seen, key=lambda h: (-len(seen[h]["queries"]), -len(seen[h]["videos"])))[:max_profiles]
-            say(f"Found {len(seen)} accounts; reading {len(handles)} profiles", 25)
-            for number, handle in enumerate(handles, start=1):
-                if stopped():
-                    break
-                say(f"Reading @{handle}", 25 + int(45 * number / max(len(handles), 1)))
-                profile = {}
-                try:
-                    problem = goto_with_retry(page, f"https://www.tiktok.com/@{handle}", tries=2)
-                    if problem:
-                        notes.append(f"@{handle}: {problem}")
-                        continue
-                    page.wait_for_timeout(2500)
-                    profile = parse_profile_html(page.content())
-                    if not profile:
-                        ready = lambda p: bool(parse_profile_html(p.content()))  # noqa: E731
-                        if _wait_for(page, ready, say, stopped, seconds=60):
-                            profile = parse_profile_html(page.content())
-                except Exception as error:
-                    notes.append(f"@{handle}: {str(error)[:80]}")
-                page.wait_for_timeout(random.randint(1800, 3500))
-                verdict = judge(handle, profile, seen[handle]["text"])
-                if not verdict["keep"]:
-                    continue
-                image_text = ""
-                if see:  # cover pictures and banners often carry the phone number the bio leaves out
+            done_handles = set(checkpoint.state["done_handles"]) | {r["handle"] for r in rows}
+            ranked = sorted(seen, key=lambda h: (-len(seen[h]["queries"]), -len(seen[h]["videos"])))
+            handles = [h for h in ranked if h not in done_handles and h.lower() not in skip_handles][:max_profiles]
+            skipped_known = len([h for h in ranked if h.lower() in skip_handles])
+            say(f"Found {len(seen)} accounts; reading {len(handles)} profiles" + (f" ({skipped_known} already seen in earlier runs are skipped)" if skipped_known else ""), 25)
+            retry = []
+
+            def read_one(handle, wait_scale=1.0):
+                profile, videos = {}, []
+                problem = goto_with_retry(page, f"https://www.tiktok.com/@{handle}", tries=2)
+                if problem:
+                    return None, problem
+                page.wait_for_timeout(int(2500 * wait_scale * speed["factor"]))
+                profile = parse_profile_html(page.content())
+                if not profile:
                     try:
-                        say(f"Dwenlite is reading the pictures on @{handle}", None)
-                        image_text = (see(page.screenshot(type="jpeg", quality=60), PROFILE_INSTRUCTION) or "").strip()
-                    except Exception as error:
-                        notes.append(f"@{handle}: picture reading failed ({str(error)[:60]})")
-                contacts = contacts_from(f"{profile.get('bio', '')} {seen[handle]['text']} {image_text}", profile.get("link", ""))
+                        dom = page.evaluate(PROFILE_DOM_JS)
+                        profile = parse_profile_dom(dom)
+                        videos = dom.get("videos", []) if isinstance(dom, dict) else []
+                    except Exception:
+                        pass
+                if not profile:
+                    ready = lambda p: bool(parse_profile_html(p.content())) or bool(parse_profile_dom(p.evaluate(PROFILE_DOM_JS)))  # noqa: E731
+                    try:
+                        body = page.inner_text("body", timeout=3000)
+                    except Exception:
+                        body = ""
+                    kind = challenge_kind(body)
+                    if kind:
+                        if clear_with_person(page, ready, kind):
+                            profile = parse_profile_html(page.content()) or parse_profile_dom(page.evaluate(PROFILE_DOM_JS))
+                    elif _wait_for(page, ready, say, stopped, seconds=40):
+                        profile = parse_profile_html(page.content()) or parse_profile_dom(page.evaluate(PROFILE_DOM_JS))
+                if profile and not videos:
+                    try:  # scroll a little: the latest posts' captions often name prices and how to pay
+                        for _ in range(2):
+                            page.mouse.wheel(0, 900)
+                            page.wait_for_timeout(int(700 * speed["factor"]))
+                        videos = page.evaluate(PROFILE_DOM_JS).get("videos", [])
+                    except Exception:
+                        videos = []
+                profile["_videos"] = videos
+                return profile, ""
+
+            def keep(handle, profile):
+                verdict = judge(handle, profile, seen[handle]["text"] + " " + " ".join(v.get("caption", "") for v in profile.get("_videos", [])))
+                if not verdict["keep"]:
+                    return
+                contacts = contacts_from(f"{profile.get('bio', '')} {seen[handle]['text']}", profile.get("link", ""))
+                merged = list({v["url"]: v for v in seen[handle]["videos"] + profile.get("_videos", [])}.values())[:16]
                 row = {"handle": handle, "url": f"https://www.tiktok.com/@{handle}", "name": profile.get("name", ""),
                        "bio": profile.get("bio", ""), "followers": profile.get("followers", 0), "verified": profile.get("verified", False),
-                       "link": profile.get("link", ""), "queries": seen[handle]["queries"], "videos": seen[handle]["videos"],
-                       "readable": bool(profile), "image_text": image_text[:1200], **contacts, **verdict, "site": None, "profile_ai": None}
+                       "link": profile.get("link", ""), "queries": seen[handle]["queries"], "videos": merged,
+                       "readable": bool(profile), **contacts, **verdict, "site": None, "new": True}
                 rows.append(row)
                 say(f"Kept @{handle}", None, row)
+
+            for number, handle in enumerate(handles, start=1):
+                if stopped() or too_many_blocks():
+                    break
+                say(f"Reading @{handle}", 25 + int(45 * number / max(len(handles), 1)))
+                try:
+                    profile, problem = read_one(handle)
+                    if problem:
+                        notes.append(f"@{handle}: {problem}")
+                        retry.append(handle)
+                        continue
+                    if not profile:
+                        retry.append(handle)
+                    else:
+                        keep(handle, profile)
+                except Exception as error:
+                    notes.append(f"@{handle}: {str(error)[:80]}")
+                    if "closed" in str(error).lower():  # the browser window was closed or crashed: start it again
+                        try:
+                            page = open_browser(holder["hidden"])
+                        except Exception:
+                            break
+                    retry.append(handle)
+                checkpoint.state["done_handles"].append(handle)
+                checkpoint.state.update(rows=rows, notes=list(notes))
+                checkpoint.save()
+                nap(page, 1800, 3500)
+
+            if retry and not stopped() and not too_many_blocks():
+                say(f"Trying {len(retry)} accounts again that did not load the first time", 70)
+                nap(page, 4000, 7000)
+                for handle in retry[:15]:
+                    if stopped():
+                        break
+                    try:
+                        profile, problem = read_one(handle, wait_scale=1.8)
+                        if profile:
+                            keep(handle, profile)
+                    except Exception:
+                        continue
+                    nap(page, 2500, 4500)
         finally:
             try:
                 holder["context"].close()
             except Exception:
                 pass
 
-    return _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai)
+    if social_browser and not stopped():
+        reader = _social_reader(data_dir_path, say, stopped, confirmed, show_window, beep)
+    try:
+        result = _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai, reader=reader)
+    finally:
+        if reader:
+            reader.close()
+    if not stopped() and not too_many_blocks():
+        checkpoint.clear()
+    else:
+        checkpoint.state.update(rows=rows, notes=list(notes))
+        checkpoint.save()
+    return result
 
 
-def _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai):
+def _social_reader(data_dir_path, say, stopped, confirmed, show, beep):
+    from .socialpages import BrowserReader
+    return BrowserReader(data_dir_path, say, stopped, confirmed=confirmed, show=show, beep=beep)
+
+
+def _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai, reader=None):
     from . import social
     from .fetcher import get_page
     deep = [r for r in rows if not stopped()]
@@ -361,6 +611,16 @@ def _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai):
             social.enrich_row(row, lambda url: get_page(url, use_browser=False))
         except Exception as error:
             row["payment"] = {"methods": [], "cues": [], "channel": "Undetermined", "error": str(error)[:100]}
+    from . import socialpages
+    for number, row in enumerate(deep, start=1):
+        if stopped():
+            break
+        say(f"Following @{row['handle']}'s links to Instagram, Facebook and other pages", 68 + int(2 * number / max(len(deep), 1)))
+        try:
+            row["profiles"] = socialpages.read_profiles(row, lambda url: get_page(url, use_browser=False), browser=reader, stopped=stopped)
+        except Exception as error:
+            row["profiles"] = []
+            row["profiles_error"] = str(error)[:100]
     rows.sort(key=lambda r: (-(r.get("score") or 0), -(r.get("followers") or 0)))
     for number, row in enumerate(deep, start=1):
         target = social.best_website(row)

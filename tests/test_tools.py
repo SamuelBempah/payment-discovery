@@ -867,3 +867,229 @@ def test_engine_respects_skip_words_and_depth(monkeypatch):
     monkeypatch.setattr(engine, "search_payment_snippets", lambda *a, **k: [])
     engine.investigate("S", "https://s.test/", use_browser=False, delay=0, options={**engine.DEPTHS["quick"], "skip_words": ["blog"]})
     assert "https://s.test/payment" in opened and not any("blog" in u for u in opened) and not any(u.endswith("/checkout") for u in opened)
+
+
+# ---- social pages and TikTok reliability ----
+def test_social_links_are_recognised_and_shares_left_out():
+    from src import socialpages as sp
+    assert sp.classify("https://www.instagram.com/kofishop/")["handle"] == "kofishop"
+    assert sp.classify("https://www.instagram.com/p/abc/") is None and sp.classify("https://www.facebook.com/sharer/sharer.php?u=x") is None
+    assert sp.classify("https://facebook.com/profile.php?id=123456")["handle"] == "123456"
+    assert sp.classify("https://youtube.com/@kofi")["platform"] == "YouTube" and sp.classify("https://t.me/kofichan")["platform"] == "Telegram"
+    assert sp.classify("https://www.linkedin.com/company/kofi-ltd/")["handle"] == "kofi-ltd" and sp.classify("https://example.com/x") is None
+    found = sp.find_in_text("IG: instagram.com/kofishop and fb.com/kofi.shop, TikTok tiktok.com/@kofi")
+    assert {f["platform"] for f in found} == {"Instagram", "Facebook", "TikTok"}
+
+
+def test_instagram_page_is_parsed_and_matched_to_the_account():
+    from src import socialpages as sp
+    html = ('<meta property="og:title" content="Kofi Shop (@kofishop) • Instagram photos">'
+            '<meta property="og:description" content="12.3K Followers, 300 Following, 120 Posts - Kofi Shop (@kofishop) on Instagram: &quot;Accra | DM to order | pay on delivery | MoMo 0244123456&quot;">')
+    page = sp.parse_page(html, "https://instagram.com/kofishop")
+    assert page["name"] == "Kofi Shop" and page["counts"]["followers"] == 12300 and "+233244123456" in page["phones"]
+    row = {"name": "Kofi Shop", "handle": "kofishop", "phones": ["+233244123456"], "bio": "IG instagram.com/kofishop"}
+    confidence, reasons = sp.match(row, {**page, "handle": "kofishop", "platform": "Instagram", "linked_from_base": True})
+    assert confidence == "High" and "shares a phone or WhatsApp number" in reasons
+    assert sp.match({"name": "Other Ltd", "phones": ["+233200000000"]}, {**page, "handle": "x"})[0] in ("None", "Low")
+
+
+def test_read_profiles_keeps_matches_drops_unrelated_guesses_and_merges_contacts():
+    from src import socialpages as sp
+    pages = {"https://www.instagram.com/kofishop/": '<meta property="og:title" content="Kofi Shop (@kofishop) • Instagram"><meta property="og:description" content="5K Followers - Kofi Shop (@kofishop) on Instagram: &quot;Order on 0201234567 deliver nationwide&quot;">',
+             "https://www.facebook.com/kofishop": '<meta property="og:title" content="Totally Different Business"><meta property="og:description" content="Other things. 10 likes">'}
+    lookup = lambda url: next((v for k, v in pages.items() if k.split("//www.")[1].rstrip("/") in url), "")  # noqa: E731
+    fetch = lambda url: {"ok": bool(lookup(url)), "url": url, "html": lookup(url)}  # noqa: E731
+    row = {"handle": "kofishop", "name": "Kofi Shop", "bio": "Accra shop. instagram.com/kofishop", "phones": ["+233201234567"], "emails": [], "whatsapp": [], "link": ""}
+    kept = sp.read_profiles(row, fetch)
+    assert [p["platform"] for p in kept] == ["Instagram"] and kept[0]["match"] == "High"
+    assert any(c["what"] == "Delivery offered" for c in kept[0]["payment"]["cues"])
+
+
+def test_tiktok_profile_fallback_and_challenge_kinds_and_checkpoint(tmp_path):
+    from src import tiktok
+    dom = {"title": "kofishop", "name": "Kofi Shop", "bio": "DM to order", "followers": "12.5K", "link": "https://www.tiktok.com/link/v2?q=https%3A%2F%2Fkofi.test", "videos": [{"url": "u", "caption": "c"}]}
+    parsed = tiktok.parse_profile_dom(dom)
+    assert parsed["followers"] == 12500 and parsed["link"] == "https://kofi.test" and tiktok.parse_profile_dom({}) == {}
+    assert tiktok.challenge_kind("Drag the slider to complete the puzzle") == "captcha"
+    assert tiktok.challenge_kind("Too many requests. Try again later") == "limit"
+    assert tiktok.challenge_kind("Log in to search for popular content") == "login" and tiktok.challenge_kind("ok", status=429) == "limit"
+    assert tiktok.challenge_kind("Ghana shops") == ""
+    path = str(tmp_path / "c.json")
+    one = tiktok.Checkpoint(path, ["a", "b"])
+    one.state.update(done=["a"], seen={"kofi": {"videos": [], "text": "", "queries": ["a"]}})
+    one.save()
+    assert tiktok.checkpoint_summary(path)["done"] == 1
+    assert tiktok.Checkpoint(path, ["a", "b"]).load() and not tiktok.Checkpoint(path, ["different"]).load()
+    one.clear()
+    assert tiktok.checkpoint_summary(path) is None
+
+
+def test_engine_reads_social_pages_linked_from_the_site(monkeypatch):
+    from src import engine
+    home = {"ok": True, "url": "https://s.test/", "html": '<a href="https://www.instagram.com/kofishop/">IG</a><a href="https://www.facebook.com/sharer/sharer.php?u=1">share</a>'}
+    ig = '<meta property="og:title" content="Kofi Shop (@kofishop) • Instagram"><meta property="og:description" content="5K Followers - Kofi Shop on Instagram: &quot;Pay with Visa or MoMo&quot;">'
+
+    def fake(url, use_browser=True):
+        return home if url == "https://s.test/" else {"ok": "instagram" in url, "url": url, "html": ig if "instagram" in url else ""}
+    monkeypatch.setattr(engine, "get_page", fake)
+    monkeypatch.setattr(engine, "search_payment_snippets", lambda *a, **k: [])
+    result = engine.investigate("Kofi Shop", "https://s.test/", use_browser=False, delay=0)
+    assert [p["platform"] for p in result["social"]] == ["Instagram"]
+    assert {"Visa", "MoMo"} <= {m["term"] for m in result["methods"]}
+
+
+class _FakeMouse:
+    def wheel(self, *a):
+        pass
+
+
+class _FakeLocator:
+    def __init__(self, page):
+        self.page = page
+
+    def count(self):
+        return 1 if self.page.mode == "search" else 0
+
+
+class _FakePage:
+    """Stands in for a TikTok tab: a search page that lists two accounts, and profile pages in the page's own DOM."""
+    mouse = _FakeMouse()
+
+    def __init__(self, blocked_first=False):
+        self.mode, self.handle, self.blocked = "search", "", blocked_first
+
+    def goto_url(self, url):
+        self.mode = "search" if "/search/" in url or "/tag/" in url else "profile"
+        self.handle = url.rsplit("@", 1)[-1] if "@" in url else ""
+
+    def locator(self, selector):
+        return _FakeLocator(self)
+
+    def inner_text(self, selector, timeout=0):
+        return "Drag the slider to verify" if self.blocked else "ok"
+
+    def wait_for_timeout(self, ms):
+        pass
+
+    def bring_to_front(self):
+        pass
+
+    def content(self):
+        return "<html></html>"
+
+    def evaluate(self, script):
+        if "href*=\"/@\"" in script:
+            return [{"href": "https://www.tiktok.com/@ama/video/1", "text": "Accra delivery order"}, {"href": "https://www.tiktok.com/@kofi/video/2", "text": "Accra shop order"}]
+        return {"title": self.handle, "name": self.handle.title(), "bio": "Accra | DM to order | delivery nationwide | MoMo", "followers": "3K",
+                "link": "https://linktr.ee/" + self.handle, "videos": [{"url": "https://www.tiktok.com/@%s/video/9" % self.handle, "caption": "pay on delivery"}]}
+
+    def close(self):
+        pass
+
+
+class _FakeContext:
+    def __init__(self, page):
+        self._page = page
+        self.pages = []
+
+    def new_page(self):
+        self.pages = [self._page]
+        return self._page
+
+    def close(self):
+        pass
+
+
+def test_tiktok_collect_end_to_end_with_a_fake_browser(tmp_path, monkeypatch):
+    import contextlib
+    import playwright.sync_api as sync_api
+    from src import tiktok
+    page = _FakePage()
+    monkeypatch.setattr(sync_api, "sync_playwright", lambda: contextlib.nullcontext(object()))
+    monkeypatch.setattr(tiktok, "_open_context", lambda *a, **k: _FakeContext(page))
+    monkeypatch.setattr(tiktok, "goto_with_retry", lambda p, url, **k: p.goto_url(url))
+    monkeypatch.setattr("src.fetcher.get_page", lambda url, use_browser=False: {"ok": True, "url": url, "html": '<a href="https://ama.test">Shop</a>'} if "linktr" in url else {"ok": False, "url": url, "html": "", "error": "x"})
+    messages = []
+    batch = tiktok.collect(["accra shop", "#ghanafashion"], max_profiles=5, scrolls=1, progress=messages.append, data_dir_path=str(tmp_path), pace="fast", social_browser=False)
+    assert {r["handle"] for r in batch["rows"]} == {"ama", "kofi"} and batch["count"] == 2
+    row = next(r for r in batch["rows"] if r["handle"] == "ama")
+    assert row["payment"]["channel"] in ("Both", "Online") and row["hub"]["websites"] == ["https://ama.test"] and row["new"]
+    assert tiktok.checkpoint_summary(str(tmp_path / "tiktok-checkpoint.json")) is None  # finished runs leave nothing to resume
+
+
+def test_tiktok_collect_waits_for_a_person_instead_of_solving_a_check(tmp_path, monkeypatch):
+    import contextlib
+    import playwright.sync_api as sync_api
+    from src import tiktok
+    page = _FakePage(blocked_first=True)
+    cleared = {"n": 0}
+    original = page.wait_for_timeout
+
+    def waiting(ms):  # the person completes the check after a few polls
+        cleared["n"] += 1
+        if cleared["n"] > 3:
+            page.blocked, page.mode = False, "search"
+        original(ms)
+    page.wait_for_timeout = waiting
+    monkeypatch.setattr(sync_api, "sync_playwright", lambda: contextlib.nullcontext(object()))
+    monkeypatch.setattr(tiktok, "_open_context", lambda *a, **k: _FakeContext(page))
+    monkeypatch.setattr(tiktok, "goto_with_retry", lambda p, url, **k: (p.goto_url(url), setattr(p, "mode", "blocked" if p.blocked else p.mode)) and None)
+    monkeypatch.setattr("src.fetcher.get_page", lambda url, use_browser=False: {"ok": False, "url": url, "html": "", "error": "x"})
+    events = []
+    tiktok.collect(["accra shop"], max_profiles=2, scrolls=1, progress=events.append, data_dir_path=str(tmp_path), pace="fast", social_browser=False, beep=False)
+    texts = " ".join(e["message"] for e in events)
+    assert "does not solve it" in texts and any(e.get("login") is True for e in events) and any(e.get("login") is False for e in events)
+
+
+def test_txt_list_with_company_names_and_sites(tmp_path):
+    from src import bulk
+    path = tmp_path / "list.txt"
+    path.write_text("Kofi Shop\nhttps://example.com/shop\nAma Traders Ltd\nkofi shop\n", encoding="utf-8")
+    found = bulk.read_entries(str(path))
+    assert [s["domain"] for s in found["sites"]] == ["example.com"]
+    assert [n["name"] for n in found["names"]] == ["Kofi Shop", "Ama Traders Ltd"]
+
+
+def test_resolve_names_marks_guesses_and_unfound():
+    from src import bulk
+    answers = {"Kofi Shop": {"auto": {"url": "https://kofishop.com.gh/", "domain": "kofishop.com.gh", "title": "Kofi"}, "candidates": []},
+               "Ama": {"auto": None, "candidates": [{"url": "https://other.com/", "domain": "other.com", "title": "x"}]},
+               "Nobody": {"auto": None, "candidates": []}}
+    sites, unresolved = bulk.resolve_names([{"name": n, "input": "", "domain": "", "rows": 1} for n in answers], lambda n: answers[n])
+    assert [s["resolution"]["needs_check"] for s in sites] == [False, True] and [u["name"] for u in unresolved] == ["Nobody"]
+    assert bulk.unresolved_row(unresolved[0])["unresolved"]
+
+
+def test_bulk_resumes_from_checkpoint_and_retries_failures(tmp_path):
+    from src import bulk
+    sites = [{"name": "A", "input": "a.test", "domain": "a.test", "rows": 1}, {"name": "B", "input": "b.test", "domain": "b.test", "rows": 1}]
+    cp = bulk.BulkCheckpoint(str(tmp_path / "cp.json"), bulk.list_key(sites))
+    calls = {"b": 0}
+
+    def investigate(name, url):
+        if name == "B":
+            calls["b"] += 1
+            if calls["b"] == 1:
+                raise RuntimeError("flaky")
+        return {"channel": "Online", "methods": [], "providers": [], "status": "ok"}
+    lookup = lambda domain, **k: {"domain": domain, "resolves": True, "flags": []}  # noqa: E731
+    batch = bulk.run_bulk(sites, {"payments": True, "crawl_workers": 2}, lookup=lookup, investigate=investigate, checkpoint=cp)
+    assert all(r.get("payments") for r in batch["rows"]) and calls["b"] == 2
+    again = bulk.BulkCheckpoint(str(tmp_path / "cp.json"), bulk.list_key(sites))
+    again.load()
+    assert set(again.rows) == {"a.test", "b.test"}
+    second = bulk.run_bulk(sites, {"payments": True}, lookup=lookup, investigate=investigate, prefilled=again.rows)
+    assert second["report"]["reused"] == 2 and calls["b"] == 2
+
+
+def test_fetch_page_retries_busy_replies(monkeypatch):
+    import httpx
+    from src import fetcher
+    monkeypatch.setattr(fetcher, "can_fetch", lambda url: True)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+    req = httpx.Request("GET", "https://retry.test/")
+    replies = iter([httpx.Response(503, request=req), httpx.Response(200, text="hello", request=req)])
+    monkeypatch.setattr(fetcher._client, "get", lambda url, timeout=0: next(replies))
+    assert fetcher.fetch_page("https://retry.test/")["ok"]
+    monkeypatch.setattr(fetcher._client, "get", lambda url, timeout=0: httpx.Response(403, request=req))
+    assert fetcher.fetch_page("https://refuse.test/")["error"] == "HTTP status 403"

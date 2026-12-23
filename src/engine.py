@@ -5,7 +5,7 @@ from urllib.parse import urljoin
 
 import tldextract
 
-from . import ocr, signals
+from . import ocr, signals, social, socialpages
 from .discover import common_urls, forwarding_address, find_links, rank_links, sitemap_addresses, sitemap_links
 from .extract import load_keywords
 from .fetcher import get_page, page_picture, requests_made
@@ -37,11 +37,11 @@ def _fetch_bytes(url):
 
 
 # what to read: the Settings "reading depth" picks a set of these
-DEFAULT_OPTIONS = {"skip_words": [], "extra_paths": [], "scripts": True, "network": True, "images": False, "pictures": False, "follow_redirects": True, "hidden_pages": True}
+DEFAULT_OPTIONS = {"skip_words": [], "extra_paths": [], "scripts": True, "network": True, "social": True, "images": False, "pictures": False, "follow_redirects": True, "hidden_pages": True}
 DEPTHS = {
-    "quick": {"scripts": False, "network": False, "images": False, "pictures": False, "hidden_pages": False},
-    "standard": {"scripts": True, "network": True, "images": False, "pictures": False, "hidden_pages": True},
-    "thorough": {"scripts": True, "network": True, "images": True, "pictures": True, "hidden_pages": True},
+    "quick": {"scripts": False, "network": False, "social": False, "images": False, "pictures": False, "hidden_pages": False},
+    "standard": {"scripts": True, "network": True, "social": True, "images": False, "pictures": False, "hidden_pages": True},
+    "thorough": {"scripts": True, "network": True, "social": True, "images": True, "pictures": True, "hidden_pages": True},
 }
 
 
@@ -217,6 +217,31 @@ def investigate(company_name, website, progress=None, should_stop=None,
             analysis["provider_signals"].extend(more["provider_signals"])
     evidence = analysis["evidence"]
 
+    social_profiles = []
+    if status == "ok" and options["social"] and not stopped():
+        step("score", "Reading the business's Instagram, Facebook and other pages linked from its site", 89)
+        links = []
+        for checked in pages:
+            if checked["source"] == "company website":
+                for item in socialpages.find_in_html(checked["html"], checked["url"]):
+                    if item["platform"] not in ("WhatsApp",) and (item["platform"], item["handle"].lower()) not in {(l["platform"], l["handle"].lower()) for l in links}:
+                        links.append(item)
+        base = {"name": company_name, "website": website, "phones": [], "emails": [], "whatsapp": []}
+        for item in links[:6]:
+            if stopped():
+                break
+            data = socialpages.read_public(item["url"], lambda u: get_page(u, use_browser=False))
+            data["linked_from_base"], data["origin"] = True, "website"
+            data["match"], data["match_reasons"] = socialpages.match(base, data)[0], socialpages.match(base, data)[1]
+            data["payment"] = social.payment_cues(" . ".join([data.get("bio", ""), (data.get("text") or "")[:800]] + (data.get("posts") or [])))
+            data.pop("text", None)
+            social_profiles.append(data)
+            for method in data["payment"]["methods"]:
+                category = next((c for c, terms in keywords.items() if method in terms), "")
+                if category:
+                    evidence.append({"category": category, "term": method, "page": item["url"], "source": "social page",
+                                     "quote": (data.get("bio") or data.get("title") or "")[:200], "label": None, "how": "wording"})
+
     provider_evidence = []
     for checked in pages:
         provider_evidence.extend(find_provider_signals(checked["html"], checked["url"], checked["source"], providers))
@@ -291,6 +316,7 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "evidence": evidence,
         "providers": provider_rows,
         "commerce": commerce,
+        "social": social_profiles,
         "coverage": coverage,
         "ignored": analysis["ignored"],
         "business": business,

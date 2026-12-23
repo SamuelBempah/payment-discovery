@@ -429,6 +429,7 @@ function renderResult(result) {
   }
 
   appendChanges(root, result);
+  appendSocial(root, result);
   appendReading(root, result);
 
   root.append(h("div", { class: "section-h" }, h("h3", { text: "Everything checked" }),
@@ -589,6 +590,18 @@ function queueSave() {
     showSaveStatus("saved");
     refreshAi();
   }, 350);
+}
+
+/* ---------- social pages linked from the site ---------- */
+function appendSocial(root, result) {
+  const list = result.social || [];
+  if (!list.length) return;
+  root.append(h("div", { class: "card ai-card" }, h("h3", {}, "Social pages linked from the site", h("span", { class: "ai-tag mono", text: list.length + " PAGES" })),
+    list.map((p) => h("div", { class: "quote" }, h("b", { text: p.platform + (p.name ? " · " + p.name : "") }), " ", linkButton(p.url, p.handle || p.url),
+      h("div", { class: "muted", text: [Object.entries(p.counts || {}).map(([k, v]) => v.toLocaleString() + " " + k).join(" · "), p.status !== "ok" ? "could not be read without a login" : ""].filter(Boolean).join(" · ") }),
+      p.bio ? h("div", { class: "muted", text: p.bio }) : null,
+      p.payment && p.payment.methods.length ? h("div", { class: "muted", text: "Payment named: " + p.payment.methods.join(", ") }) : null,
+      p.payment && (p.payment.cues || []).length ? h("div", { class: "muted", text: "Orders: " + p.payment.cues.map((c) => c.what).join(", ") }) : null))));
 }
 
 /* ---------- what changed since the last check ---------- */

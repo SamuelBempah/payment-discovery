@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import account, bulk, compare, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, social, storage, tiktok, updater
+from src import find_website, account, bulk, compare, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, social, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import windowstate
@@ -39,6 +39,7 @@ class Api:
         self._update_info = None
         self._installing = False
         self._pending_sites = []
+        self._pending_names = []
         self._pending_entities = []
         self._pending_resellers = []
 
@@ -276,24 +277,29 @@ class Api:
             return {"ok": False, "cancelled": True}
         path = chosen if isinstance(chosen, str) else chosen[0]
         try:
-            found = bulk.read_sites(path)
+            found = bulk.read_entries(path)
         except Exception as error:
             return {"ok": False, "error": "That file could not be read: " + str(error)[:120]}
-        if not found["sites"]:
-            return {"ok": False, "error": "No website addresses were found in that file."}
-        self._pending_sites = found["sites"]
-        return {"ok": True, "file": os.path.basename(path), "count": len(found["sites"]), "rows_read": found["rows_read"],
-                "skipped": found["skipped"], "preview": [{"name": x["name"], "domain": x["domain"]} for x in found["sites"][:8]]}
+        if not found["sites"] and not found["names"]:
+            return {"ok": False, "error": "No website addresses or company names were found in that file."}
+        self._pending_sites, self._pending_names = found["sites"], found["names"]
+        return {"ok": True, "file": os.path.basename(path), "count": len(found["sites"]), "names": len(found["names"]), "rows_read": found["rows_read"],
+                "skipped": found["skipped"], "preview": [{"name": x["name"], "domain": x["domain"]} for x in found["sites"][:8]],
+                "name_preview": [x["name"] for x in found["names"][:6]]}
+
+    def bulk_checkpoint(self):
+        """True when an interrupted list run can be continued."""
+        return os.path.exists(os.path.join(data_dir(), "bulk-checkpoint.json"))
 
     def bulk_start(self, options):
         options = options or {}
-        if not self._pending_sites:
+        if not self._pending_sites and not self._pending_names:
             return {"ok": False, "error": "Choose a file first."}
         if self._busy():
             return {"ok": False, "error": "Something is already running."}
         self._stop.clear()
         self._paused.clear()
-        self._worker = threading.Thread(target=self._run_bulk, args=(list(self._pending_sites), options), daemon=True)
+        self._worker = threading.Thread(target=self._run_bulk, args=(list(self._pending_sites) + list(self._pending_names), options), daemon=True)
         self._worker.start()
         return {"ok": True}
 
@@ -305,11 +311,30 @@ class Api:
             investigate = lambda name, url: engine.investigate(  # noqa: E731
                 name, url, should_stop=self._should_stop, max_pages=min(settings["max_pages"], 10), use_browser=False)
         try:
+            names = [s for s in sites if not s["domain"]]
+            sites = [s for s in sites if s["domain"]]
+            unresolved = []
+            if names:
+                def pick(name):
+                    found = find_website.search_websites(name)
+                    ranked = find_website.rank_candidates(name, found)
+                    auto = next((c for c in ranked if find_website.confident_match(name, c)), None)
+                    return {"auto": auto, "candidates": ranked[:4], "how": "search"}
+                resolved, unresolved = bulk.resolve_names(names, pick, progress=lambda e: self._push("onBulk", e), should_stop=self._should_stop)
+                have = {s["domain"] for s in sites}
+                sites += [s for s in resolved if s["domain"] not in have]
+            checkpoint = bulk.BulkCheckpoint(os.path.join(data_dir(), "bulk-checkpoint.json"), bulk.list_key(sites + unresolved))
+            prefilled = checkpoint.load() if options.get("resume", True) else {}
             batch = bulk.run_bulk(
-                sites, {"payments": bool(options.get("payments")), "wayback": True, "use_browser": settings["use_browser"],
+                sites, {"payments": bool(options.get("payments")), "crawl_workers": 3, "wayback": True, "use_browser": settings["use_browser"],
                         "profiler": None, "title": str(options.get("title") or "Website list")[:80]},
                 progress=lambda event: self._push("onBulk", event), should_stop=self._should_stop,
-                investigate=investigate)
+                investigate=investigate, prefilled=prefilled, checkpoint=checkpoint)
+            batch["rows"] += [bulk.unresolved_row(u) for u in unresolved]
+            batch["count"] = len(batch["rows"])
+            batch["report"]["unresolved"] = len(unresolved)
+            if not batch["stopped"]:
+                checkpoint.clear()
             batch["id"] = storage.save_batch(batch)
             self._push("onBulkDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"]})
         except Exception as error:
@@ -452,6 +477,28 @@ class Api:
     def tiktok_default_queries(self):
         return tiktok.DEFAULT_QUERIES
 
+    def tiktok_checkpoint(self):
+        """Summary of an unfinished TikTok run that can be continued, or None."""
+        return tiktok.checkpoint_summary(os.path.join(data_dir(), "tiktok-checkpoint.json"))
+
+    def tiktok_discard_checkpoint(self):
+        try:
+            os.remove(os.path.join(data_dir(), "tiktok-checkpoint.json"))
+        except OSError:
+            pass
+        return {"ok": True}
+
+    def _known_tiktok_handles(self):
+        """Accounts already kept in earlier TikTok runs (so a new run can skip them and show only new ones)."""
+        known = set()
+        try:
+            for item in storage.list_batches("tiktok")[:15]:
+                batch = storage.get_batch(item["id"]) or {}
+                known |= {r.get("handle", "").lower() for r in batch.get("rows", [])}
+        except Exception:
+            pass
+        return known
+
     def _run_tiktok(self, options):
         settings = self._settings()
         queries = [q for q in str(options.get("queries") or "").splitlines() if q.strip()] or list(tiktok.DEFAULT_QUERIES)
@@ -466,10 +513,13 @@ class Api:
         elif self._remote_problem:
             self._push("onTiktok", {"message": self._remote_problem + " Using this PC's browser instead.", "percent": 2})
         try:
+            extra = dict(pace=options.get("pace") or "normal", resume=bool(options.get("resume")), confirmed=self._tt_confirm,
+                         skip_handles=self._known_tiktok_handles() if options.get("skip_known") else (),
+                         social_browser=bool(options.get("social_browser", True)))
             if relay:  # the chosen computer's browser opens TikTok
                 batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, scrolls=min(scrolls, 10), confirmed=self._tt_confirm, **common)
             else:
-                batch = tiktok.collect(queries, max_profiles=maximum, scrolls=scrolls, data_dir_path=data_dir(), show_window=bool(options.get("show_window")), **common)
+                batch = tiktok.collect(queries, max_profiles=maximum, scrolls=scrolls, data_dir_path=data_dir(), show_window=bool(options.get("show_window")), **extra, **common)
                 if relay and not batch["rows"] and any("could not be reached" in n for n in batch["notes"]):
                     self._push("onTiktok", {"message": f"This network blocks TikTok. Trying again through {relay.name or 'the remote computer'}.", "percent": 5})
                     batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, scrolls=min(scrolls, 10), **common)

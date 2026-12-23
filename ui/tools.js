@@ -156,7 +156,8 @@ window.Tools = (() => {
     const pay = row.payments;
     return h("details", { class: "site-row" },
       h("summary", {},
-        h("div", {}, h("strong", { text: info.domain || row.domain }), row.name ? h("div", { class: "muted", text: row.name }) : null),
+        h("div", {}, h("strong", { text: info.domain || row.domain || row.name }), row.name ? h("div", { class: "muted", text: row.name }) : null,
+          row.resolution ? h("div", { class: "muted", text: (row.resolution.needs_check ? "Website guessed from search: please check" : "Website found by search") + (row.reused ? "" : "") }) : null),
         h("span", { class: "hide-sm", text: info.registrar || (info.registration_error ? "No record published" : "—") }),
         h("span", { class: "hide-sm mono", text: info.registered || "—" }),
         h("span", { class: "hide-sm", text: row.business && row.business.residency ? row.business.residency.verdict : (info.hosting && info.hosting.country ? info.hosting.country : "—") }),
@@ -190,7 +191,9 @@ window.Tools = (() => {
       h("div", { class: "tool-head" },
         h("div", {}, h("p", { class: "eyebrow mono", text: "WEBSITE LIST" }),
           h("h2", { text: rows.length + (rows.length === 1 ? " website" : " websites") }),
-          h("p", { class: "muted", text: flagged + " with at least one flag" + (batch.stopped ? " · stopped early" : "") })),
+          h("p", { class: "muted", text: flagged + " with at least one flag" + (batch.stopped ? " · stopped early" : "") }),
+          batch.report ? h("p", { class: "muted", text: [batch.report.unreachable + " not reachable", batch.report.unresolved ? batch.report.unresolved + " websites not found" : "", batch.report.needs_check ? batch.report.needs_check + " guessed websites to check" : "",
+            batch.report.reused ? batch.report.reused + " reused from the interrupted run" : "", batch.report.errors ? batch.report.errors + " with errors" : ""].filter(Boolean).join(" · ") }) : null),
         exportButtons(batch.id)),
       h("div", { class: "card hist" }, rows.map(bulkRow)),
       h("div", { class: "row-actions" }, h("button", { class: "btn btn-ghost", type: "button", onclick: () => { show$(BULK, "#bulk-idle"); loadRecent("bulk"); } }, "Back")));
@@ -214,8 +217,21 @@ window.Tools = (() => {
         fact("Phone networks", Object.entries(row.phone_networks || {}).map(([n, v]) => n + " " + v.join(", "))),
         row.hub && (row.hub.links || []).length ? [h("dt", { text: "Link-in-bio page" }), h("dd", {}, row.hub.links.slice(0, 8).map((l) => [h("span", { class: "muted", text: l.kind + " " }), extLink(l.url, l.text || l.url), h("br")]))] : null].filter(Boolean).flat()),
       (row.videos || []).length ? h("div", {}, h("span", { class: "muted", text: "Videos: " }), row.videos.slice(0, 3).map((v, i) => [extLink(v.url, "video " + (i + 1)), " "])) : null,
+      (row.profiles || []).length ? h("div", {}, h("div", { class: "sub-h", text: "Linked pages (Instagram, Facebook and others)" }), row.profiles.map(profileBlock)) : null,
       row.site ? h("div", {}, h("div", { class: "sub-h", text: "Website in bio" }), flagChips(row.site.flags), siteFacts(row.site)) : null
     );
+  }
+
+  function profileBlock(p) {
+    const counts = Object.entries(p.counts || {}).map(([k, v]) => v.toLocaleString() + " " + k);
+    return h("div", { class: "quote" },
+      h("b", { text: p.platform + (p.name ? " · " + p.name : "") }), " ", extLink(p.url, p.handle || p.url),
+      h("span", { class: "ai-tag mono", text: (p.match || "").toUpperCase() ? "MATCH: " + p.match.toUpperCase() : p.status.toUpperCase() }),
+      h("div", { class: "muted" }, [counts.join(" · "), p.status !== "ok" ? "read: " + p.status + (p.via ? " (" + p.via + ")" : "") : "", p.category, p.location].filter(Boolean).join(" · ")),
+      p.bio ? h("div", { class: "muted", text: p.bio }) : null,
+      (p.match_reasons || []).length ? h("div", { class: "muted", text: "Why it is the same business: " + p.match_reasons.join(", ") }) : null,
+      p.payment && p.payment.methods.length ? h("div", { class: "muted", text: "Payment named: " + p.payment.methods.join(", ") }) : null,
+      p.website ? h("div", {}, h("span", { class: "muted", text: "Website: " }), extLink(p.website)) : null);
   }
 
   function renderTiktokResult(batch) {
@@ -302,13 +318,14 @@ window.Tools = (() => {
       const box = $("#bulk-preview");
       box.hidden = false;
       box.replaceChildren(h("div", {}, h("b", { text: out.count + " websites" }), " found in " + out.rows_read + " rows" + (out.skipped ? " (" + out.skipped + " rows had no website)" : "") + ". First few: " +
-        out.preview.map((p) => p.domain).join(", ") + (out.count > out.preview.length ? "…" : "")));
+        out.preview.map((p) => p.domain).join(", ") + (out.count > out.preview.length ? "…" : "")),
+        out.names ? h("div", { class: "muted", text: out.names + " company names have no website in the file; TillScout will find each one's website first (" + out.name_preview.join(", ") + (out.names > out.name_preview.length ? "…" : "") + "). Matches it is not sure of are marked 'check'." }) : null);
       $("#bulk-go").disabled = false;
     });
     $("#bulk-go").addEventListener("click", async () => {
       const out = await api().bulk_start({ payments: $("#bulk-payments").checked, title: picked ? picked.file : "Website list" });
       if (!out.ok) { toast(out.error); return; }
-      $("#bulk-title").textContent = picked.count + " websites";
+      $("#bulk-title").textContent = (picked.count + (picked.names || 0)) + " websites";
       $("#bulk-live").replaceChildren();
       $("#bulk-bar").style.transform = "scaleX(0.02)";
       $("#bulk-note").textContent = "Starting…";
@@ -316,13 +333,18 @@ window.Tools = (() => {
     });
     $("#bulk-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
     $("#tt-go").addEventListener("click", async () => {
-      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), breadth: $("#tt-breadth").value, scrolls: Number($("#tt-scrolls").value), show_window: $("#tt-show").checked });
+      const out = await api().tiktok_start({ queries: $("#tt-queries").value, max_profiles: Number($("#tt-max").value), breadth: $("#tt-breadth").value, pace: $("#tt-pace").value, resume: $("#tt-resume").checked && !$("#tt-resume-wrap").hidden, skip_known: $("#tt-skipknown").checked, social_browser: $("#tt-social").checked, scrolls: Number($("#tt-scrolls").value), show_window: $("#tt-show").checked });
       if (!out.ok) { toast(out.error); return; }
       $("#tt-live").replaceChildren();
       $("#tt-bar").style.transform = "scaleX(0.02)";
       $("#tt-note").textContent = "Opening TikTok…";
       show$(TT, "#tt-running");
     });
+    api().tiktok_checkpoint().then((c) => {
+      if (!c) return;
+      $("#tt-resume-wrap").hidden = false;
+      $("#tt-resume-text").textContent = "Continue the last unfinished run (" + c.done + " of " + c.queries + " searches done, " + c.kept + " accounts kept)";
+    }).catch(() => {});
     $("#tt-login").addEventListener("click", (e) => { e.currentTarget.hidden = true; api().tiktok_continue(); });
     $("#tt-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
   }

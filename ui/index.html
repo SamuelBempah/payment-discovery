@@ -133,7 +133,7 @@
         <div class="card tool-card">
           <div class="tool-row">
             <button id="bulk-pick" class="btn btn-signal" type="button">Choose file…</button>
-            <span class="muted" id="bulk-file">Excel (.xlsx), CSV or text. One website per row, with a name column if you have one.</span>
+            <span class="muted" id="bulk-file">Excel (.xlsx), CSV or a .txt file, one website or company name per line. A name with no website is searched for.</span>
           </div>
           <div id="bulk-preview" class="tool-preview" hidden></div>
           <label class="check"><input id="bulk-payments" type="checkbox"><span>Also check how each site collects payment <em class="muted">(slower)</em></span></label>
@@ -215,6 +215,13 @@
             <label class="tool-label" for="tt-breadth">Search breadth</label>
             <select id="tt-breadth" class="input input-sm"><option value="standard" selected>Your phrases only</option><option value="deep">Plus 40 order and delivery phrases</option><option value="wide">Plus every niche in four cities (160+ phrases, slow)</option></select>
           </div>
+          <div class="tool-row">
+            <label class="tool-label" for="tt-pace">Pace</label>
+            <select id="tt-pace" class="input input-sm"><option value="careful">Careful (slowest, least likely to be stopped)</option><option value="normal" selected>Normal</option><option value="fast">Fast (more likely to be stopped)</option></select>
+          </div>
+          <label class="check" id="tt-resume-wrap" hidden><input id="tt-resume" type="checkbox" checked><span id="tt-resume-text">Continue the last unfinished run</span></label>
+          <label class="check"><input id="tt-skipknown" type="checkbox" checked><span>Skip accounts already kept in earlier runs, so only new ones show</span></label>
+          <label class="check"><input id="tt-social" type="checkbox" checked><span>Follow each account's links to Instagram, Facebook, X, YouTube, Telegram and other pages, and read them <em class="muted">(public pages first; your own signed-in browser only if a page needs a login, and you log in yourself)</em></span></label>
           <label class="check"><input id="tt-show" type="checkbox"><span>Show the TikTok window while it works <em class="muted">(off: it runs hidden, and the window only appears if TikTok needs you to complete a check or log in)</em></span></label>
           <p class="fine">TillScout works through TikTok slowly, like a person. If TikTok shows a security check or asks you to log in, the window opens so you can complete it, and TillScout carries on; it never tries to get around one. TikTok's terms limit automated collection, so use this for official, public-interest review and keep the searches modest.</p>
           <div class="row-actions"><button id="tt-go" class="btn btn-signal" type="button">Start</button></div>

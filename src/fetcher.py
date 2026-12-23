@@ -112,16 +112,62 @@ def can_fetch(url):
     return robots_cache[base].can_fetch(USER_AGENT, url)
 
 
-def fetch_page(url, timeout=15):
+_host_state = {}
+_host_lock = threading.Lock()
+RETRY_STATUS = (429, 500, 502, 503, 504)
+
+
+def _pace(host):
+    """Per-site politeness: a site that has been slow or has pushed back gets more room between requests."""
+    import time
+    with _host_lock:
+        state = _host_state.setdefault(host, {"delay": 0.0, "last": 0.0})
+        wait = state["last"] + state["delay"] - time.time()
+        state["last"] = max(time.time(), state["last"] + state["delay"]) if wait > 0 else time.time()
+    if wait > 0:
+        time.sleep(min(wait, 10))
+
+
+def _note_host(host, slowed):
+    with _host_lock:
+        state = _host_state.setdefault(host, {"delay": 0.0, "last": 0.0})
+        state["delay"] = min(6.0, max(0.5, state["delay"] * 2)) if slowed else max(0.0, state["delay"] * 0.7)
+
+
+def _retry_after(response):
+    try:
+        return min(20.0, float(response.headers.get("retry-after", "")))
+    except (TypeError, ValueError):
+        return 0.0
+
+
+def fetch_page(url, timeout=15, tries=3):
+    """Fetch one page politely: robots.txt respected, and a few retries (growing waits, Retry-After honoured) for timeouts,
+    dropped connections and 'busy' replies. It never changes its identity or works around a refusal (401/403/451)."""
+    import time
     if not can_fetch(url):
         return {"ok": False, "url": url, "html": "", "error": "Blocked by robots.txt"}
 
-    try:
-        response = _client.get(url, timeout=timeout)
-    except httpx.TimeoutException:
-        return {"ok": False, "url": url, "html": "", "error": "Timed out"}
-    except Exception as error:
-        return {"ok": False, "url": url, "html": "", "error": f"Request failed: {error}"}
+    host = urlparse(url).netloc
+    response, error = None, ""
+    for attempt in range(tries):
+        _pace(host)
+        try:
+            response = _client.get(url, timeout=timeout)
+        except httpx.TimeoutException:
+            response, error = None, "Timed out"
+        except Exception as problem:
+            response, error = None, f"Request failed: {problem}"
+        if response is not None:
+            error = ""
+            if response.status_code not in RETRY_STATUS:
+                _note_host(host, False)
+                break
+        _note_host(host, True)
+        if attempt < tries - 1:
+            time.sleep(max(_retry_after(response) if response is not None else 0, 1.2 * (attempt + 1)))
+    if response is None:
+        return {"ok": False, "url": url, "html": "", "error": error}
 
     if response.status_code != 200:
         return {

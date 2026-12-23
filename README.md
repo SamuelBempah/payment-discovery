@@ -133,3 +133,9 @@ trace, reviews and old-copy checks run side by side. Requests to one site are st
 - **Crawler** (and Website list) answers one question: does this organisation take payment online, physically, or both, and with which methods and providers. When the site states no method, the channel is shown as an inferred reading (for example "Online (inferred)") with the quotes behind it, or Cogni's own verdict when it gives one.
 - **Prospects** runs the full-fledged crawl: owner and directors, locations, contacts, registry checks, residency and the deep trace.
 - Every network part (pages, look-ups, search, DNS over HTTPS, screenshots, the registry form, TikTok) goes through the computer chosen in Settings when the network blocks you, or always if you set it so. The Cogni cloud API, TLS certificate and WHOIS (port 43) checks are called directly and cannot be routed.
+
+## Lists, social pages and difficult pages
+
+- **Website lists** accept Excel, CSV or a plain `.txt` file with one website or one company name per line. A name with no website is searched for; matches TillScout is not sure of are marked "check", and names with no website are listed as not found. An interrupted list continues where it stopped, and sites that failed are tried once more at the end.
+- **TikTok** runs can be paced (careful, normal, fast), continued after an interruption, and skip accounts kept in earlier runs. Links in a profile to Instagram, Facebook, X, YouTube, Telegram, LinkedIn and similar pages are followed. Public pages are read first; if a page needs a login, you sign in yourself in TillScout's own browser window.
+- **Security checks and logins are never solved or bypassed.** When one appears, TillScout alerts you, waits while you complete it, slows down, and carries on. After repeated stops it ends cleanly and keeps what it has.

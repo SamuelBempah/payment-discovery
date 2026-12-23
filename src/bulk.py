@@ -1,6 +1,7 @@
 """Bulk mode: read a list of websites from Excel, CSV or a text file, then collect public domain and site facts
 for each one (and optionally a payment check and the business profile)."""
 import csv
+import json
 import os
 import re
 import threading
@@ -81,12 +82,131 @@ def read_sites(path, limit=MAX_SITES):
     return {"sites": sites, "rows_read": len(rows), "skipped": skipped}
 
 
+TXT_SITE = re.compile(r"(?:https?://)?(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}(?::\d+)?(?:/[^\s,;|]*)?", re.IGNORECASE)
+
+
+def read_entries(path, limit=MAX_SITES):
+    """Like read_sites, but a row with only a company name is kept too (its website is found later).
+    Returns {"sites": [...], "names": [{"name","input":"","domain":"","rows"}], "rows_read", "skipped"}."""
+    base = read_sites(path, limit)
+    have = {s["domain"] for s in base["sites"]}
+    names, seen = [], set()
+    ext = os.path.splitext(path)[1].lower()
+    if ext in (".xlsx", ".xlsm", ".csv"):
+        rows = [r for r in _rows_from_file(path) if any(str(c).strip() for c in r)]
+        name_col = None
+        if rows:
+            for index, cell in enumerate(rows[0]):
+                if NAME_HEADER.search(str(cell)) and not _site_text(cell):
+                    name_col = index
+                    break
+            if name_col is not None or any(URL_HEADER.search(str(c)) for c in rows[0]):
+                rows = rows[1:]
+        candidates = []
+        for row in rows:
+            cells = [str(c).strip() for c in row]
+            if any(_site_text(c) for c in cells):
+                continue
+            text = cells[name_col] if name_col is not None and name_col < len(cells) else next((c for c in cells if c and not c.replace(".", "").isdigit()), "")
+            candidates.append(text)
+    else:
+        raw = open(path, "rb").read().decode("utf-8-sig", errors="replace")
+        candidates = []
+        for line in raw.splitlines():
+            line = line.strip()
+            if line and not TXT_SITE.search(line):
+                candidates.append(line.strip(" ,;|\t"))
+    for text in candidates:
+        text = " ".join(text.split())[:120]
+        key = text.lower()
+        if len(text) < 2 or key in seen or LOOKS_LIKE_SITE.match(text):
+            continue
+        seen.add(key)
+        names.append({"name": text, "input": "", "domain": "", "rows": 1})
+        if len(base["sites"]) + len(names) >= limit:
+            break
+    return {"sites": base["sites"], "names": names, "rows_read": base["rows_read"], "skipped": base["skipped"] if not names else max(0, base["skipped"] - len(names))}
+
+
+def resolve_names(names, pick_site, progress=None, should_stop=None):
+    """Find each company's website. pick_site(name) -> {"auto": candidate|None, "candidates": [...], "how": str}.
+    Returns (sites, unresolved): sites carry a 'resolution' note, with needs_check=True when the match is only the best guess."""
+    emit = progress or (lambda event: None)
+    stopped = should_stop or (lambda: False)
+    sites, unresolved, taken = [], [], set()
+    for number, entry in enumerate(names, start=1):
+        if stopped():
+            break
+        emit({"phase": "resolve", "percent": int(15 * number / max(len(names), 1)), "message": f"Finding the website of {entry['name']}", "done": number, "total": len(names)})
+        try:
+            found = pick_site(entry["name"])
+        except Exception as error:
+            found = {"auto": None, "candidates": [], "how": "", "error": str(error)[:80]}
+        chosen, sure = found.get("auto"), True
+        if not chosen and found.get("candidates"):
+            chosen, sure = found["candidates"][0], False
+        if not chosen:
+            unresolved.append({**entry, "error": found.get("error", "No website was found")})
+            continue
+        domain = domaininfo.registered_domain(chosen["url"]) or chosen.get("domain", "")
+        if not domain or domain in taken:
+            unresolved.append({**entry, "error": "Same website as an earlier name" if domain in taken else "No usable website"})
+            continue
+        taken.add(domain)
+        sites.append({"name": entry["name"], "input": chosen["url"], "domain": domain, "rows": 1,
+                      "resolution": {"how": found.get("how") or "search", "needs_check": not sure, "title": chosen.get("title", "")[:100],
+                                     "others": [c["url"] for c in found.get("candidates", [])[:3] if c["url"] != chosen["url"]]}})
+    return sites, unresolved
+
+
+class BulkCheckpoint:
+    """Remembers finished sites of a list run in a small file, so an interrupted run carries on instead of starting over."""
+
+    def __init__(self, path, key):
+        self.path, self.key, self.rows, self.lock = path, key, {}, threading.Lock()
+
+    def load(self):
+        try:
+            with open(self.path, encoding="utf-8") as handle:
+                saved = json.load(handle)
+            if saved.get("key") == self.key:
+                self.rows = saved.get("rows", {})
+        except Exception:
+            pass
+        return self.rows
+
+    def put(self, row):
+        with self.lock:
+            self.rows[row["domain"]] = {k: v for k, v in row.items() if k not in ("_complete", "reused")}
+            try:
+                with open(self.path, "w", encoding="utf-8") as handle:
+                    json.dump({"key": self.key, "rows": self.rows}, handle)
+            except Exception:
+                pass
+
+    def clear(self):
+        try:
+            os.remove(self.path)
+        except OSError:
+            pass
+
+
+def list_key(entries):
+    import hashlib
+    return hashlib.sha1("|".join(sorted(e.get("domain") or e["name"].lower() for e in entries)).encode()).hexdigest()[:16]
+
+
+def unresolved_row(entry):
+    return {"name": entry["name"], "input": "", "domain": "", "info": {"domain": "", "resolves": False, "flags": ["Website not found: check by hand"], "error": entry.get("error", "")},
+            "payments": None, "profile": None, "unresolved": True}
+
+
 def summarise_payments(result):
     return {"channel": result.get("channel", ""), "methods": [m["term"] for m in result.get("methods", [])],
             "providers": [p["provider"] for p in result.get("providers", [])], "status": result.get("status", "")}
 
 
-def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, investigate=None):
+def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, investigate=None, prefilled=None, checkpoint=None):
     """Look up every site. progress(event) gets {"done","total","percent","message","row"} after each site.
     investigate(name, url) is supplied by the app when those options are on."""
     options = options or {}
@@ -98,14 +218,26 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
     lock = threading.Lock()
     counter = {"done": 0}
 
+    prefilled = prefilled or {}
+
     def work(index):
         if stopped():
             return
         site = sites[index]
+        if site["domain"] in prefilled:  # finished earlier (an interrupted run, or checked recently): reuse it
+            row = dict(prefilled[site["domain"]], name=site["name"] or prefilled[site["domain"]].get("name", ""), reused=True)
+            rows[index] = row
+            with lock:
+                counter["done"] += 1
+                emit({"done": counter["done"], "total": total, "phase": "facts", "percent": int(70 * counter["done"] / max(total, 1)),
+                      "message": f"Reused earlier result for {site['domain']}", "row": row})
+            return
         info = lookup(site["input"] or site["domain"], progress=None, wayback=options.get("wayback", True),
                       use_browser=options.get("use_browser", True))
         row = {"name": site["name"], "input": site["input"], "domain": site["domain"], "info": info,
                "payments": None, "profile": None}
+        if site.get("resolution"):
+            row["resolution"] = site["resolution"]
         rows[index] = row
         with lock:
             counter["done"] += 1
@@ -117,21 +249,23 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
         list(pool.map(work, range(total)))
 
     finished = [r for r in rows if r]
-    deep = [r for r in finished if r["info"].get("resolves") and not r["info"].get("error")]
+    deep = [r for r in finished if r["info"].get("resolves") and not r["info"].get("error") and not r.get("_complete") and not r.get("reused")]
     steps = []
     if options.get("payments") and investigate:
         steps.append("payments")
     if options.get("business") and options.get("profiler"):
         steps.append("business")
-    for number, row in enumerate(deep, start=1):
-        if stopped():
-            break
+    progress_state = {"n": 0}
+
+    def run_steps(row):
+        errors = []
         for step in steps:
             if stopped():
-                break
+                return errors
             url = row["info"].get("final_url") or "https://" + row["domain"] + "/"
-            emit({"done": counter["done"], "total": total, "phase": step, "percent": 70 + int(30 * (number - 1) / max(len(deep), 1)),
+            emit({"done": counter["done"], "total": total, "phase": step, "percent": 70 + int(30 * progress_state["n"] / max(len(deep), 1)),
                   "message": {"payments": "Payment check: ", "business": "Business profile: "}.get(step, "") + row["domain"]})
+            row.pop(step + "_error", None)
             try:
                 if step == "payments":
                     row["payments"] = summarise_payments(investigate(row["name"] or row["domain"], url))
@@ -140,8 +274,48 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
                                                           progress=None, should_stop=stopped)
             except Exception as error:
                 row[step + "_error"] = str(error)[:200]
-        emit({"done": counter["done"], "total": total, "phase": "row", "percent": 70 + int(30 * number / max(len(deep), 1)),
+                errors.append(step)
+        return errors
+
+    def finish_row(row, errors):
+        with lock:
+            progress_state["n"] += 1
+            if not errors and not stopped():
+                row["_complete"] = True
+                if checkpoint:
+                    checkpoint.put(row)
+        emit({"done": counter["done"], "total": total, "phase": "row", "percent": 70 + int(30 * progress_state["n"] / max(len(deep), 1)),
               "message": f"Finished {row['domain']}", "row": row})
+
+    if steps and deep:
+        def job(row):
+            if stopped():
+                return row, ["stopped"]
+            return row, run_steps(row)
+        with ThreadPoolExecutor(max_workers=max(1, min(int(options.get("crawl_workers", 3)), 6))) as pool:
+            outcomes = list(pool.map(job, deep))
+        failed = [row for row, errors in outcomes if errors and errors != ["stopped"]]
+        for row, errors in outcomes:
+            if not errors:
+                finish_row(row, errors)
+        if failed and not stopped():  # one more go at the ones that failed, a little later, one at a time
+            emit({"done": counter["done"], "total": total, "phase": "retry", "percent": 95, "message": f"Trying {len(failed)} sites again that failed the first time"})
+            for row in failed:
+                if stopped():
+                    break
+                finish_row(row, run_steps(row))
+    for row in finished:  # sites that cannot be crawled (unreachable, unresolved) are complete as they are
+        if not steps or row not in deep:
+            row["_complete"] = True
+            if checkpoint and not row.get("reused"):
+                checkpoint.put(row)
+    done_rows = [r for r in finished]
+    report = {"total": total, "reused": sum(1 for r in done_rows if r.get("reused")),
+              "unreachable": sum(1 for r in done_rows if not r["info"].get("resolves")),
+              "checked": sum(1 for r in done_rows if r.get("payments")),
+              "errors": sum(1 for r in done_rows if r.get("payments_error") or r.get("business_error")),
+              "needs_check": sum(1 for r in done_rows if (r.get("resolution") or {}).get("needs_check")),
+              "blocked": sum(1 for r in done_rows if (r.get("payments") or {}).get("status") == "blocked")}
     return {"kind": "bulk", "title": options.get("title", "Website list"), "created": datetime.now(timezone.utc).isoformat(),
             "options": {k: options.get(k) for k in ("payments", "business")},
-            "count": len(finished), "stopped": stopped(), "rows": finished}
+            "count": len(finished), "stopped": stopped(), "rows": finished, "report": report}
