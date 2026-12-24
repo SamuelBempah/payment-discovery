@@ -3,7 +3,7 @@ import os
 
 from .paths import data_dir
 
-DEFAULTS = {"max_pages": 40, "read_depth": "standard", "scroll_pages": True, "expand_sections": True, "dismiss_banners": True, "mobile_view": False, "page_delay": 0.4, "skip_words": "", "extra_paths": "", "use_browser": True, "auto_update": True, "full_profile": True, "crawl_pages": 120, "crawl_minutes": 7, "deep_trace": True, "crawl_workers": 8, "remote_mode": "always", "remote_visible": False, "remote_device": "", "remote_name": ""}
+DEFAULTS = {"max_pages": 40, "read_depth": "standard", "scroll_pages": True, "expand_sections": True, "dismiss_banners": True, "mobile_view": False, "page_delay": 0.4, "skip_words": "", "extra_paths": "", "use_browser": True, "auto_update": True, "full_profile": True, "crawl_pages": 120, "crawl_minutes": 7, "deep_trace": True, "crawl_workers": 8, "remote_mode": "always", "remote_hidden": False, "remote_device": "", "remote_name": ""}
 
 
 def _file():
@@ -38,7 +38,7 @@ def _clean(values):
     except (TypeError, ValueError):
         pass
     cleaned["remote_mode"] = ("always" if values.get("remote_mode") == "auto" else values.get("remote_mode")) if values.get("remote_mode") in ("off", "auto", "always") else DEFAULTS["remote_mode"]
-    cleaned["remote_visible"] = bool(values.get("remote_visible", DEFAULTS["remote_visible"]))
+    cleaned["remote_hidden"] = bool(values.get("remote_hidden", DEFAULTS["remote_hidden"]))
     cleaned["remote_device"] = str(values.get("remote_device") or "")[:80]
     cleaned["remote_name"] = str(values.get("remote_name") or "")[:80]
     cleaned["deep_trace"] = bool(values.get("deep_trace", DEFAULTS["deep_trace"]))

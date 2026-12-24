@@ -603,7 +603,7 @@ def test_tiktok_remote_parsing():
     assert tiktok._count("1.2K") == 1200 and tiktok._count("3M") == 3_000_000 and tiktok._count("x") == 0
 
 
-def test_relay_jobs_read_in_the_background_and_show_a_window_only_when_asked():
+def test_relay_jobs_open_the_browser_by_default_and_read_in_the_background_only_when_chosen():
     from src import remote
     sent = []
 
@@ -612,9 +612,10 @@ def test_relay_jobs_read_in_the_background_and_show_a_window_only_when_asked():
         return {"id": "j1"}
     relay = remote.Relay("d1", "cogni server", home=home)
     relay._make({"action": "open", "url": "https://example.test"})
-    relay._make({"action": "open", "url": "https://example.test"}, visible=True)
-    assert [s[1]["args"]["visible"] for s in sent] == [False, True]
-    assert remote.Relay("d1", visible=True)._make.__func__ is not None
+    quiet = remote.Relay("d1", "cogni server", home=home, visible=False)
+    quiet._make({"action": "open", "url": "https://example.test"})
+    quiet._make({"action": "open", "url": "https://example.test"}, visible=True)
+    assert [s[1]["args"]["visible"] for s in sent] == [True, False, True]  # by default the chosen computer's browser opens the page, as it always did
 
 
 def test_browse_waits_for_a_person_to_log_in():

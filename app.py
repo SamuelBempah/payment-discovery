@@ -98,7 +98,7 @@ class Api:
                     elif not chosen["gui"]:
                         self._remote_problem = f"{chosen['name'] or 'The chosen computer'} runs the Dwenlite agent without screen permission. Start it with --allow-gui so it can open a browser."
                     else:
-                        relay = remote.Relay(chosen["id"], chosen["name"], visible=bool(settings.get("remote_visible")))
+                        relay = remote.Relay(chosen["id"], chosen["name"], visible=not bool(settings.get("remote_hidden")))
                 except Exception as error:
                     self._remote_problem = "Could not list your Dwenlite computers: " + str(error)[:100]
         # a computer you chose is used for everything: its browser opens every page, search, picture and TikTok look-up

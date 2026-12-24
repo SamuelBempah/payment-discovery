@@ -113,7 +113,7 @@ class Relay:
     page-by-page fetch can be queued by many threads, while a multi-step visit (type into a form, scroll a feed) takes the
     computer to itself with session()."""
 
-    def __init__(self, device_id, name="", home=None, sleep=time.sleep, now=time.time, timeout=70, poll=0.7, slots=2, visible=False):
+    def __init__(self, device_id, name="", home=None, sleep=time.sleep, now=time.time, timeout=70, poll=0.7, slots=2, visible=True):
         self.device_id, self.name, self.visible = device_id, name, visible
         self.home, self.sleep, self.now, self.timeout, self.poll = home or _home, sleep, now, timeout, poll
         self._slots = threading.Semaphore(slots)
