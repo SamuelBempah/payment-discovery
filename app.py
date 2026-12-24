@@ -114,6 +114,7 @@ class Api:
         options = dict(engine.DEPTHS[settings["read_depth"]])
         options["skip_words"] = settings["skip_words"].splitlines()
         options["extra_paths"] = settings["extra_paths"].splitlines()
+        options["evidence_dir"] = os.path.join(data_dir(), "evidence")
         return options
 
     @staticmethod

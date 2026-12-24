@@ -5,7 +5,7 @@ from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.utils import get_column_letter
 
 HEADERS = ["Company", "Website", "Channel", "Category", "Payment method",
-           "Confidence", "Points", "Evidence sources"]
+           "Confidence", "Points", "Evidence sources", "How sure", "Review priority"]
 
 
 def safe_text(value):
@@ -21,10 +21,10 @@ def method_rows(result):
     for method in result["methods"]:
         sources = "; ".join(f"{label}: {url}" for url, label in method["pages"].items())
         rows.append([result["company"], result["website"], result.get("channel_label") or result["channel"], method["category"],
-                     method["term"], method["confidence"], method["points"], sources])
+                     method["term"], method["confidence"], method["points"], sources, method.get("certainty", ""), (result.get("review") or {}).get("priority", "")])
     if not rows:
         rows.append([result["company"], result["website"], result.get("channel_label") or result["channel"], "", "(none found)",
-                     "", 0, result.get("blocked_reason", "")])
+                     "", 0, result.get("blocked_reason", ""), "", (result.get("review") or {}).get("priority", "")])
     return rows
 
 
@@ -108,7 +108,7 @@ def export_xlsx(result, path):
     workbook = Workbook()
     workbook.remove(workbook.active)
 
-    _sheet(workbook, "Summary", HEADERS, method_rows(result), [26, 34, 12, 20, 22, 12, 8, 70])
+    _sheet(workbook, "Summary", HEADERS, method_rows(result), [26, 34, 12, 20, 22, 12, 8, 70, 16, 14])
 
     evidence_rows = [
         [e["category"], e["term"], e["source"], e["page"], e["quote"]]
@@ -188,12 +188,14 @@ def biz_columns(biz):
 
 
 def bulk_table(batch):
-    headers = (["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers"] + BIZ_HEADERS)
+    headers = (["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers", "How sure", "Review priority", "Why", "Tax numbers published", "Linked sites"] + BIZ_HEADERS)
     rows = []
     for row in batch.get("rows", []):
         pay = row.get("payments") or {}
         rows.append([row.get("name", ""), row.get("input", "")] + site_columns(row.get("info")) +
-                    [pay.get("channel", ""), _join(pay.get("methods", [])), _join(pay.get("providers", []))] + biz_columns(row.get("business")))
+                    [pay.get("channel", ""), _join(pay.get("methods", [])), _join(pay.get("providers", [])), pay.get("certainty", ""),
+                     (pay.get("review") or {}).get("priority", ""), _join((pay.get("review") or {}).get("reasons", [])),
+                     _join((pay.get("tax") or {}).get("tin", []) + (pay.get("tax") or {}).get("registration", [])), _join(pay.get("related", []))] + biz_columns(row.get("business")))
     return headers, rows
 
 

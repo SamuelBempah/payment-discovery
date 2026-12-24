@@ -1151,3 +1151,22 @@ def test_bulk_reads_names_and_sites_in_every_file_kind(tmp_path):
     found = bulk.read_entries(str(path))
     assert [(s["domain"], s["name"]) for s in found["sites"]] == [("kofishop.com", "Kofi Shop"), ("yaw.com.gh", "")]
     assert [n["name"] for n in found["names"]] == ["Ama Ltd", "hello@bar.com"] or [n["name"] for n in found["names"]] == ["Ama Ltd"]
+
+
+def test_tax_facts_identifiers_links_and_review(tmp_path):
+    from src import compliance
+    page = {"url": "https://a.test/", "source": "company website", "html": '<p>TIN: C0012345678. VAT inclusive. Reg No: CS123456789. Call 024 412 3456, hello@a.test</p>'
+            '<script>fbq("init","123456789012345");ga("G-ABC12345XY");var k="pk_live_abcdefghijklmnopqrstuvwxyz123456"</script>'}
+    tax = compliance.tax_facts([page])
+    assert tax["tin"] == ["C0012345678"] and tax["vat"] and any("CS123456789" in r for r in tax["registration"])
+    ids = compliance.identifiers([page])
+    assert ids["Meta pixel"] == ["123456789012345"] and ids["Ghana phone"] == ["+233244123456"] and "Paystack key" in ids and ids["Email domain"] == ["a.test"]
+    rows = [{"domain": "a.test", "identifiers": ids}, {"domain": "b.test", "identifiers": {"Meta pixel": ["123456789012345"], "Email domain": ["a.test"]}}, {"domain": "c.test", "identifiers": {"Email domain": ["a.test"]}}]
+    groups = compliance.related(rows)
+    assert groups == [{"sites": ["a.test", "b.test"], "shared": [{"kind": "Meta pixel", "value": "123456789012345"}]}]
+    result = {"channel": "Online", "domain": "shop.com.gh", "commerce": {"currencies": ["GHS"], "address": [], "channels": []}, "methods": [{"term": "MTN MoMo"}], "channel_certainty": {"level": "Confirmed"}}
+    quiet = compliance.review(result, {"tin": [], "registration": [], "vat": []})
+    assert quiet["priority"] == "High" and any("no tax number" in r for r in quiet["reasons"])
+    assert compliance.review(result, tax)["priority"] == "Medium"
+    saved = compliance.snapshot(b"\x89PNG data", str(tmp_path / "ev"), "a.test", "https://a.test/")
+    assert len(saved["sha256"]) == 64 and saved["file"].endswith(".png")

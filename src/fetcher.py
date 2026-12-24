@@ -437,6 +437,10 @@ def _walk(browser, url, timeout):
                 pass
             out["pages"].append({"url": page.url, "html": html})
         out["options"] = list(dict.fromkeys(out["options"]))
+        try:  # a picture of the last page read (the checkout when there is one), kept as evidence
+            out["png"] = page.screenshot(type="png", full_page=False)
+        except Exception:
+            out["png"] = None
         return out
     finally:
         try:

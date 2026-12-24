@@ -5,7 +5,7 @@ from urllib.parse import urljoin
 
 import tldextract
 
-from . import ocr, signals, social, socialpages, verify
+from . import compliance, ocr, signals, social, socialpages, verify
 from .discover import common_urls, forwarding_address, find_links, rank_links, sitemap_addresses, sitemap_links
 from .extract import load_keywords
 from .fetcher import checkout_walk, get_page, page_picture, requests_made
@@ -311,6 +311,9 @@ def investigate(company_name, website, progress=None, should_stop=None,
         info = certainty.get((row["category"], row["term"]))
         row["certainty"], row["certainty_why"] = (info["level"], info["why"]) if info else ("Stated", "")
     channel_check = verify.channel_certainty(channel_source, rows, certainty, probes, walked)
+    tax = compliance.tax_facts(pages)
+    found_ids = compliance.identifiers(pages)
+    snapshot = compliance.snapshot(walked.get("png"), options.get("evidence_dir"), company_domain, home["url"]) if walked.get("png") else {}
     business = None
     if profiler:
         step("profile", "Building the business profile: owner, locations, contacts, residency", 96)
@@ -344,6 +347,10 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "channel_basis": channel_basis,
         "channel_certainty": channel_check,
         "store_facts": probes["facts"],
+        "tax": tax,
+        "identifiers": found_ids,
+        "snapshot": snapshot,
+        "review": compliance.review({"channel": channel, "commerce": commerce, "methods": rows, "domain": company_domain, "channel_certainty": channel_check}, tax),
         "checkout_options": walked["options"],
         "methods": rows,
         "evidence": evidence,

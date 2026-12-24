@@ -161,11 +161,13 @@ window.Tools = (() => {
         h("span", { class: "hide-sm", text: info.registrar || (info.registration_error ? "No record published" : "—") }),
         h("span", { class: "hide-sm mono", text: info.registered || "—" }),
         h("span", { class: "hide-sm", text: row.business && row.business.residency ? row.business.residency.verdict : (info.hosting && info.hosting.country ? info.hosting.country : "—") }),
+        pay && pay.review ? h("span", { class: "ai-tag mono", text: pay.review.priority.toUpperCase() }) : null,
         h("span", { class: "muted", text: (info.flags || []).length ? (info.flags.length + (info.flags.length === 1 ? " flag" : " flags")) : "no flags" }),
         h("span", { class: "chev", text: "›" })),
       h("div", { class: "site-body" }, flagChips(info.flags), siteFacts(info),
         pay ? h("div", {}, h("div", { class: "sub-h", text: "Payment check" }),
           h("dl", { class: "facts" }, [fact("Channel", pay.channel), fact("Methods", pay.methods), fact("Providers", pay.providers)].filter(Boolean).flat())) : null,
+        pay && pay.review ? h("div", {}, h("div", { class: "sub-h", text: "Review priority: " + pay.review.priority }), pay.review.reasons.map((x) => h("div", { class: "muted", text: "• " + x }))) : null,
         row.payments_error ? h("p", { class: "muted", text: "Payment check: " + row.payments_error }) : null,
         row.business ? h("div", {}, h("div", { class: "sub-h", text: "Business profile" }), businessBody(row.business)) : null,
         row.business_error ? h("p", { class: "muted", text: "Business profile: " + row.business_error }) : null));
@@ -195,7 +197,9 @@ window.Tools = (() => {
           batch.report ? h("p", { class: "muted", text: [batch.report.unreachable + " not reachable", batch.report.unresolved ? batch.report.unresolved + " websites not found" : "", batch.report.needs_check ? batch.report.needs_check + " guessed websites to check" : "",
             batch.report.reused ? batch.report.reused + " reused from the interrupted run" : "", batch.report.errors ? batch.report.errors + " with errors" : ""].filter(Boolean).join(" · ") }) : null),
         exportButtons(batch.id)),
-      h("div", { class: "card hist" }, rows.map(bulkRow)),
+      (batch.links || []).length ? h("div", { class: "card" }, h("h3", { text: "Sites that appear to share an operator" }),
+        batch.links.map((g) => h("div", {}, h("b", { text: g.sites.join(" · ") }), h("div", { class: "muted mono", text: g.shared.map((s) => s.kind + ": " + s.value).join(", ") })))) : null,
+      h("div", { class: "card hist" }, rows.slice().sort((a, b) => (((b.payments || {}).review || {}).score || 0) - (((a.payments || {}).review || {}).score || 0)).map(bulkRow)),
       h("div", { class: "row-actions" }, h("button", { class: "btn btn-ghost", type: "button", onclick: () => { show$(BULK, "#bulk-idle"); loadRecent("bulk"); } }, "Back")));
     show$(BULK, "#bulk-result");
   }

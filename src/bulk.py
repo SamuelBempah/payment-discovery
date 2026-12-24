@@ -210,7 +210,7 @@ def unresolved_row(entry):
 
 
 def summarise_payments(result):
-    return {"channel": result.get("channel_label") or result.get("channel", ""), "certainty": (result.get("channel_certainty") or {}).get("level", ""), "methods": [m["term"] for m in result.get("methods", [])],
+    return {"channel": result.get("channel_label") or result.get("channel", ""), "certainty": (result.get("channel_certainty") or {}).get("level", ""), "review": result.get("review"), "tax": result.get("tax"), "identifiers": result.get("identifiers"), "methods": [m["term"] for m in result.get("methods", [])],
             "providers": [p["provider"] for p in result.get("providers", [])], "status": result.get("status", "")}
 
 
@@ -324,6 +324,19 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
               "errors": sum(1 for r in done_rows if r.get("payments_error") or r.get("business_error")),
               "needs_check": sum(1 for r in done_rows if (r.get("resolution") or {}).get("needs_check")),
               "blocked": sum(1 for r in done_rows if (r.get("payments") or {}).get("status") == "blocked")}
-    return {"kind": "bulk", "title": options.get("title", "Website list"), "created": datetime.now(timezone.utc).isoformat(),
+    from . import compliance
+    shaped = [{"domain": r["domain"], "identifiers": (r.get("payments") or {}).get("identifiers")} for r in done_rows if r.get("payments")]
+    groups = compliance.related(shaped)
+    for row in done_rows:
+        group = next((g for g in groups if row["domain"] in g["sites"]), None)
+        if group and row.get("payments"):
+            row["payments"]["related"] = [d for d in group["sites"] if d != row["domain"]]
+            if row["payments"].get("review"):
+                row["payments"]["review"]["reasons"].append("shares identifiers with: " + ", ".join(row["payments"]["related"]))
+                row["payments"]["review"]["score"] += 1
+                s = row["payments"]["review"]["score"]
+                row["payments"]["review"]["priority"] = "High" if s >= 5 else "Medium" if s >= 3 else "Low"
+    report["linked_groups"] = len(groups)
+    return {"kind": "bulk", "title": options.get("title", "Website list"), "created": datetime.now(timezone.utc).isoformat(), "links": groups,
             "options": {k: options.get(k) for k in ("payments", "business")},
             "count": len(finished), "stopped": stopped(), "rows": finished, "report": report}

@@ -392,6 +392,18 @@ function renderResult(result) {
     tile("Pages read", String(companyPages)),
     tile("Search sources", String(searchPages))));
 
+  if (result.review) {
+    const r = result.review, tax = result.tax || {};
+    root.append(h("div", { class: "card" },
+      h("h3", {}, "Review priority ", h("span", { class: "ai-tag mono", text: r.priority.toUpperCase() })),
+      (r.reasons || []).map((x) => h("div", { class: "muted", text: "• " + x })),
+      (tax.tin || []).length || (tax.registration || []).length || (tax.vat || []).length
+        ? h("div", {}, h("b", { text: "Published by the site: " }), [(tax.tin || []).map((t) => "TIN " + t), (tax.registration || []).map((t) => "Reg " + t), (tax.vat || [])].flat().join(" · ")) : null,
+      Object.keys(result.identifiers || {}).length
+        ? h("details", {}, h("summary", { class: "muted", text: "Identifiers that can tie this site to others" }),
+            Object.entries(result.identifiers).map(([k, v]) => h("div", { class: "mono muted", text: k + ": " + v.join(", ") }))) : null,
+      result.snapshot && result.snapshot.file ? h("div", { class: "muted mono", text: "Checkout picture saved: " + result.snapshot.file + " · SHA-256 " + result.snapshot.sha256.slice(0, 16) + "… · " + result.snapshot.taken }) : null));
+  }
   const cc = result.channel_certainty;
   if (cc) {
     root.append(h("div", { class: "card" },
