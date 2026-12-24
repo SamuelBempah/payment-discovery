@@ -285,6 +285,8 @@ class MarketBrowser:
                     core.page.wait_for_timeout(2200)
                 if not self._wait(url):
                     return {"ok": False, "status": status, "html": "", "text": "", "check": "not cleared"}
+            if status >= 400:
+                return {"ok": False, "status": status, "html": "", "text": "", "check": ""}
             for _ in range(scrolls):
                 core.page.mouse.wheel(0, random.randint(900, 1500))
                 core.page.wait_for_timeout(int(PACES.get(pace, PACES["normal"])[0] * 450))
@@ -386,7 +388,15 @@ def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=
             blocked.add(platform)
             notes.append(f"{config[platform].get('name', platform)} showed a check that was not completed, so it was skipped.")
             return None
-        return got if got.get("ok") else None
+        if not got.get("ok"):
+            reason = got.get("error") or (f"HTTP {got.get('status')}" if got.get("status") else "no answer")
+            tag = f"{platform}:error"
+            if tag not in blocked:
+                blocked.add(tag)
+                notes.append(f"Could not open {config[platform].get('name', platform)} ({url}): {reason}")
+                say(f"Could not open {config[platform].get('name', platform)}: {reason}")
+            return None
+        return got
 
     wanted = [p for p in platforms if p in config]
     plan = [(p, q) for p in wanted for q in queries]
