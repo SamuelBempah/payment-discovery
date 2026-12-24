@@ -8,6 +8,8 @@ import tempfile
 import threading
 import time
 import webbrowser
+from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 if sys.stdout is None:
     sys.stdout = open(os.devnull, "w")
@@ -601,6 +603,55 @@ class Api:
             return {"ok": False, "path": user_file}
         return {"ok": True, "path": user_file}
 
+    NOTE_STATES = ("New", "To review", "Visited", "Not relevant")
+
+    def _notes_path(self):
+        return os.path.join(data_dir(), "seller-notes.json")
+
+    def market_notes(self):
+        """The officer's status and note for each seller, by seller key."""
+        try:
+            with open(self._notes_path(), encoding="utf-8") as handle:
+                return json.load(handle)
+        except Exception:
+            return {}
+
+    def market_set_status(self, key, status, note=""):
+        if status not in self.NOTE_STATES:
+            return {"ok": False, "error": "Unknown status."}
+        notes = self.market_notes()
+        notes[str(key)] = {"status": status, "note": str(note or "")[:500], "updated": datetime.now(timezone.utc).isoformat()}
+        with open(self._notes_path(), "w", encoding="utf-8") as handle:
+            json.dump(notes, handle)
+        return {"ok": True}
+
+    def _other_lists(self):
+        """Phones and websites already seen in TikTok runs and website / Crawler lists, so a seller on a marketplace can be tied to them."""
+        known = []
+        try:
+            for kind, source in (("tiktok", "TikTok"), ("bulk", "Website list"), ("payments", "Crawler list")):
+                for item in storage.list_batches(kind)[:10]:
+                    for row in (storage.get_batch(item["id"]) or {}).get("rows", []):
+                        if kind == "tiktok":
+                            known.append({"source": source, "label": "@" + row.get("handle", ""), "phones": row.get("phones", []) + ["+233" + str(w)[-9:] for w in row.get("whatsapp", [])],
+                                          "sites": [urlparse(row.get("link") or "").netloc] if row.get("link") else []})
+                        else:
+                            site = (row.get("info") or {}).get("site") or {}
+                            known.append({"source": source, "label": row.get("domain", ""), "phones": site.get("phones", []), "sites": [row.get("domain", "")]})
+        except Exception:
+            pass
+        return known
+
+    def _previous_sellers(self):
+        previous = {}
+        try:
+            for item in reversed(storage.list_batches("market")):  # oldest first, so the newest result wins
+                for row in (storage.get_batch(item["id"]) or {}).get("rows", []):
+                    previous[row["key"]] = dict(row, seen_on=str(item["created"])[:10])
+        except Exception:
+            pass
+        return previous
+
     def _known_sellers(self):
         known = set()
         try:
@@ -644,7 +695,8 @@ class Api:
             batch = marketplace.collect(
                 reader, platforms, queries, pages_per_search=max(1, min(5, int(options.get("pages") or 2))),
                 listings_per_search=max(3, min(40, int(options.get("listings") or 12))), max_sellers=max(5, min(300, int(options.get("max_sellers") or 40))),
-                pace=options.get("pace") or "normal", skip_keys=self._known_sellers() if options.get("skip_known", True) else (),
+                pace=options.get("pace") or "normal", skip_keys=(self._known_sellers() if options.get("skip_known", True) else set()) | {k for k, v in self.market_notes().items() if v.get("status") == "Not relevant"},
+                previous=self._previous_sellers(), known_elsewhere=self._other_lists(),
                 registry_fn=(lambda n: registry.lookup(n)) if options.get("registry", True) else None, site_fn=site_fn,
                 progress=say, should_stop=self._should_stop, checkpoint=checkpoint, resume=bool(options.get("resume")))
             if not batch["stopped"]:
@@ -730,6 +782,10 @@ class Api:
         if not batch:
             return {"ok": False, "error": "Not found."}
         fmt = "xlsx" if fmt == "xlsx" else "csv"
+        if batch.get("kind") == "market":
+            notes = self.market_notes()
+            for row in batch.get("rows", []):
+                row["officer"] = notes.get(row.get("key"), {})
         chosen = self._dialog("SAVE", save_filename=f"tillscout-{batch['kind']}-{_safe_name(batch.get('title', 'list'))}.{fmt}")
         if not chosen:
             return {"ok": False, "cancelled": True}

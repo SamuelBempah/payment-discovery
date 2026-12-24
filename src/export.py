@@ -247,7 +247,7 @@ def tiktok_table(batch):
 def market_table(batch):
     head = ["Platform", "Seller or shop", "Seller page", "Lead priority", "Why", "In the Registrar General's register", "Register name", "Register type", "Looked up as", "Similar names",
             "Adverts on the platform", "Member since", "Platform verification", "Sells in bulk", "Website", "Social pages", "Phones", "WhatsApp", "Emails",
-            "TIN, registration or VAT shown", "Sample adverts", "Found by search", "Also appears as", "New in this run", "Website payment channel", "Website payment methods"]
+            "TIN, registration or VAT shown", "Sample adverts", "Found by search", "Also appears as", "New in this run", "Website payment channel", "Website payment methods", "Goods", "Adverts add up to (GH₵, indicator)", "Change since last run", "Also seen in", "Officer status", "Officer note"]
     links = {}
     for group in batch.get("links", []):
         for member in group["sellers"]:
@@ -263,7 +263,10 @@ def market_table(batch):
                      _join(r.get("whatsapp", [])), _join(r.get("emails", [])),
                      _join((["TIN " + t for t in tax.get("tin", [])]) + tax.get("registration", []) + tax.get("vat", [])),
                      _join(f"{s['title']} ({s['price']})" if s.get("price") else s["title"] for s in r.get("samples", [])), _join(r.get("queries", [])),
-                     links.get(f"{r.get('platform')}: {r.get('name')}", ""), "Yes" if r.get("new") else "", site.get("channel", ""), _join(site.get("methods", []))])
+                     links.get(f"{r.get('platform')}: {r.get('name')}", ""), "Yes" if r.get("new") else "", site.get("channel", ""), _join(site.get("methods", [])),
+                     _join(r.get("goods", [])), r.get("indicative_value") or "",
+                     (f"adverts {r['change']['listings_before']} -> {r['change']['listings_now']}" if (r.get("change") or {}).get("listings_delta") else ("seen before" if r.get("change") else "")),
+                     _join(f"{a['source']}: {a['what']}" for a in r.get("also_seen", [])), (r.get("officer") or {}).get("status", ""), (r.get("officer") or {}).get("note", "")])
     return head, rows
 
 

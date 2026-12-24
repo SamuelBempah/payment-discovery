@@ -514,3 +514,10 @@ The **E-commerce** menu finds sellers on marketplaces such as Jiji, Jumia and To
 **Setting up a platform.** Platforms are listed in `config/marketplaces.yaml` (Edit marketplace pages): a search address, and patterns for advert links and seller links. These patterns were written from how the sites are known to be laid out and were not checked against the live sites during the build, so adjust them if a platform returns nothing.
 
 **Which browser opens.** Like TikTok and the page crawls, the E-commerce crawl opens every marketplace page in the browser of the computer chosen in Settings (Dwenlite, for example the cogni server). If none is chosen, it uses this PC's browser. A check shown on that computer is left for a person there to complete, and the crawl carries on afterwards. The remote agent reports each page's text and up to 150 links and drops addresses longer than 80 characters, so a very long advert link may be missed there.
+
+**More on each seller.**
+- *Goods*: the kinds of goods a seller deals in (building materials, electronics, fashion and so on), worked out from its advert titles and the searches that found it.
+- *Adverts add up to*: the typical advert price multiplied by the number of adverts, in cedis. It is a rough size indicator, not turnover or stock, and adds a point to the lead priority above GH₵ 100,000.
+- *Also seen in*: the same phone, WhatsApp number or website found in your TikTok runs, Website lists or Crawler lists. This ties a marketplace seller to an account or site you already have, and adds a point to the lead priority.
+- *Since the last run*: when a seller is checked again (untick "Skip sellers already found"), the change in its number of adverts and whether it has since appeared in the register.
+- *Your status and note*: mark each seller New, To review, Visited or Not relevant, with a note. These are kept on this PC, can be filtered, appear in the export, and a seller marked Not relevant is skipped in later runs.

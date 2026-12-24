@@ -177,6 +177,31 @@ def parse_seller_page(html, text, url, host):
             "about": body[:400]}
 
 
+GOODS = {"Electronics": r"phone|iphone|samsung|laptop|computer|tv\b|television|speaker|charger|camera|tablet|earbud|headphone|printer|router|generator|inverter|solar",
+         "Fashion": r"shoe|sneaker|dress|shirt|trouser|jean|wig|bag|clothing|cloth|fabric|kente|ankara|suit|watch|jewel",
+         "Building materials": r"cement|tile|iron rod|roofing|roof|paint|plywood|pipe|door|window|block|sand|gravel|bathroom|toilet|aluminium|wire|cable",
+         "Food and agriculture": r"rice|oil|maize|tomato|fish|yam|cassava|plantain|chicken|egg|flour|sugar|beans|cocoa|fertili[sz]er|seed|feed|spice|drink|water",
+         "Beauty and health": r"cream|perfume|hair|lotion|soap|makeup|cosmetic|skincare|supplement|drug|pharmacy|medical",
+         "Vehicles and parts": r"tyre|tire|engine|spare part|toyota|honda|hyundai|car\b|motor|truck|brake|battery|bike|tricycle",
+         "Home and furniture": r"sofa|bed|mattress|chair|table|wardrobe|furniture|fridge|freezer|cooker|blender|curtain|carpet",
+         "Machinery and industrial": r"machine|equipment|industrial|welding|pump|mixer|crusher|boiler|packaging"}
+
+
+def goods_of(samples, queries=()):
+    """The kinds of goods a seller deals in, from the titles of its adverts and the searches that found it."""
+    text = " ".join([s.get("title", "") for s in samples] + list(queries)).lower()
+    hits = {kind: len(re.findall(pattern, text)) for kind, pattern in GOODS.items()}
+    return [k for k, n in sorted(hits.items(), key=lambda kv: -kv[1]) if n][:3]
+
+
+def indicative_value(samples, total):
+    """Typical advert price x number of adverts, in cedis. A rough size indicator, not turnover or stock."""
+    prices = sorted(s["price"] for s in samples if s.get("price"))
+    if len(prices) < 2 or not total:
+        return None
+    return round(prices[len(prices) // 2] * total)
+
+
 def years_since(text):
     match = re.search(r"(\d{4})", text or "")
     if match and 1990 < int(match.group(1)) <= datetime.now().year:
@@ -213,6 +238,11 @@ def assess(row):
         add(2, f"{total} adverts: trading regularly")
     elif total >= 8:
         add(1, f"{total} adverts")
+    value = row.get("indicative_value")
+    if value and value >= 100_000:
+        add(1, f"adverts add up to roughly GH₵ {value:,} (typical price x number of adverts: a size indicator only)")
+    if row.get("also_seen"):
+        add(1, "also found on " + ", ".join(sorted({a["source"] for a in row["also_seen"]})) + " under the same phone, WhatsApp or website")
     if row.get("wholesale"):
         add(1, "sells in bulk or to other businesses (" + ", ".join(row["wholesale"][:3]) + ")")
     age = years_since(row.get("member_since", ""))
@@ -232,6 +262,31 @@ def assess(row):
     priority = "High" if points >= 7 else "Medium" if points >= 4 else "Low"
     return {"priority": priority, "score": points, "reasons": reasons,
             "note": "A guide to where to look first. The register lists names only, and a seller may be registered under another name."}
+
+
+def _phones_in(values):
+    out = set()
+    for value in values or []:
+        for match in GH_PHONE.findall(str(value)):
+            out.add(_plus233(match))
+        if str(value).startswith("+233"):
+            out.add(str(value))
+    return out
+
+
+def cross_source(row, known):
+    """Where else the same phone, WhatsApp number or website appears in TillScout's other lists (TikTok accounts, website lists, Crawler lists).
+    known: [{"source", "label", "phones", "sites"}]."""
+    mine_phones = _phones_in(row.get("phones", []) + row.get("whatsapp", []))
+    mine_site = urlparse(row.get("website") or "").netloc.lower().removeprefix("www.")
+    found = []
+    for other in known:
+        shared = sorted(mine_phones & _phones_in(other.get("phones", [])))
+        if mine_site and mine_site in {s.lower().removeprefix("www.") for s in other.get("sites", [])}:
+            shared.append(mine_site)
+        if shared:
+            found.append({"source": other["source"], "what": other["label"], "shared": shared[:3]})
+    return found[:6]
 
 
 def link_sellers(rows):
@@ -354,7 +409,7 @@ def checkpoint_summary(path):
 
 
 def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=12, max_sellers=40, pace="normal", skip_keys=(), registry_fn=None,
-            site_fn=None, progress=None, should_stop=None, checkpoint=None, config=None, resume=False):
+            site_fn=None, progress=None, should_stop=None, checkpoint=None, config=None, resume=False, previous=None, known_elsewhere=None):
     """The whole pass. reader.get(url, scrolls, pace) returns {"ok","status","html","text","check"}. Returns a batch dict."""
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
@@ -494,6 +549,17 @@ def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=
                 row["site"] = site_fn(row["website"], entry["name"])
             except Exception as error:
                 row["site_error"] = str(error)[:100]
+        row["goods"] = goods_of(row["samples"], row["queries"])
+        row["indicative_value"] = indicative_value(row["samples"], row.get("listings_total") or 0)
+        before = (previous or {}).get(key)
+        if before:
+            row["new"] = False
+            was, now = before.get("listings_total"), row.get("listings_total")
+            row["change"] = {"since": before.get("seen_on", ""), "listings_before": was, "listings_now": now,
+                             "listings_delta": (now - was) if isinstance(was, int) and isinstance(now, int) else None,
+                             "registry_before": bool((before.get("registry") or {}).get("found")), "registry_now": bool(row["registry"].get("found"))}
+        if known_elsewhere:
+            row["also_seen"] = cross_source(row, known_elsewhere)
         row["lead"] = assess(row)
         rows.append(row)
         say(f"Kept {entry['name']}", None, row)
@@ -508,7 +574,8 @@ def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=
     outcome["links"] = link_sellers(rows)
     outcome["count"] = len(rows)
     outcome["stopped"] = stopped()
-    outcome["report"] = {"sellers_found": len(sellers), "skipped_known": skipped, "high": sum(r["lead"]["priority"] == "High" for r in rows),
+    outcome["report"] = {"changed": sum(1 for r in rows if (r.get("change") or {}).get("listings_delta")), "cross_listed": sum(1 for r in rows if r.get("also_seen")),
+                         "sellers_found": len(sellers), "skipped_known": skipped, "high": sum(r["lead"]["priority"] == "High" for r in rows),
                          "medium": sum(r["lead"]["priority"] == "Medium" for r in rows), "not_in_register": sum(1 for r in rows if r["registry"].get("checked") and not r["registry"].get("found") and not r["registry"].get("error")),
                          "in_register": sum(1 for r in rows if r["registry"].get("found")),
                          "by_platform": {p: sum(1 for r in rows if r["platform"] == p) for p in wanted}}

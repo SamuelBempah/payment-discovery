@@ -1471,3 +1471,28 @@ def test_marketplace_can_read_every_page_through_the_chosen_computers_browser():
     batch = marketplace.collect(marketplace.RelayReader(FakeRelay(), lambda *a: None, lambda: False), ["jiji"], ["wholesale"], pace="test")
     assert [r["name"] for r in batch["rows"]] == ["Kofi Building Supplies"] and batch["rows"][0]["listings_total"] == 63
     assert len(opened) == len(set(opened))  # every page opened once
+
+
+def test_marketplace_goods_value_changes_and_cross_source_links():
+    from src import marketplace
+    samples = [{"title": "Cement 50kg", "price": 90.0, "url": "u1"}, {"title": "Floor tiles", "price": 110.0, "url": "u2"}, {"title": "Roofing sheets", "price": 100.0, "url": "u3"}]
+    assert marketplace.goods_of(samples)[0] == "Building materials" and marketplace.indicative_value(samples, 63) == 6300
+    assert marketplace.indicative_value(samples[:1], 63) is None
+    known = [{"source": "TikTok", "label": "@kofibuild", "phones": ["+233244123456"], "sites": []}, {"source": "Website list", "label": "kofibuild.com.gh", "phones": [], "sites": ["kofibuild.com.gh"]}]
+    row = {"phones": ["+233244123456"], "whatsapp": [], "website": "https://www.kofibuild.com.gh/"}
+    assert {a["source"] for a in marketplace.cross_source(row, known)} == {"TikTok", "Website list"}
+    first = marketplace.collect(_market_site(), ["jiji"], ["wholesale"], pace="test")
+    old = {r["key"]: dict(r, listings_total=40, seen_on="2026-01-01") for r in first["rows"]}
+    again = marketplace.collect(_market_site(), ["jiji"], ["wholesale"], pace="test", previous=old, known_elsewhere=known)
+    kofi = next(r for r in again["rows"] if r["name"] == "Kofi Building Supplies")
+    assert kofi["change"]["listings_delta"] == 23 and kofi["new"] is False and kofi["goods"] and any(a["source"] == "TikTok" for a in kofi["also_seen"])
+    assert again["report"]["changed"] >= 1 and again["report"]["cross_listed"] >= 1
+
+
+def test_officer_status_for_sellers_is_saved_and_applied_to_exports(tmp_path, monkeypatch):
+    import importlib
+    app = importlib.import_module("app")
+    monkeypatch.setattr(app, "data_dir", lambda: str(tmp_path))
+    api = app.Api.__new__(app.Api)
+    assert api.market_set_status("jiji:shop/kofi", "To review", "visit shop")["ok"] and not api.market_set_status("k", "Bogus")["ok"]
+    assert api.market_notes()["jiji:shop/kofi"]["status"] == "To review"
