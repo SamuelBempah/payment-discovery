@@ -354,3 +354,31 @@ def lookup(name, see=None, progress=None, portal=None, searcher=None):
     good = [m for m in out["matches"] if m["similarity"] >= (0.8 if direct_used else 0.6)]  # the register shows names only, so a match must be a near-identical name
     out["best"] = good[0] if good else None
     return out
+
+
+def name_candidates(given, domain="", html=""):
+    """Names worth looking up for a site: the name given (unless it is only the web address), the site's own name tag, its page title, and the address itself spelled out."""
+    import re as _re
+    out = []
+
+    def add(text):
+        text = " ".join(str(text or "").replace("&amp;", "&").split()).strip(" -|:·")
+        if 3 <= len(text) <= 60 and text.lower() not in {t.lower() for t in out} and not _re.fullmatch(r"(home|welcome|index|shop|online shop)", text.lower()):
+            out.append(text)
+
+    given = (given or "").strip()
+    if given and not (_re.fullmatch(r"[\w.-]+\.[a-z]{2,}", given.lower()) and " " not in given):
+        add(given)
+    if html:
+        site = _re.search(r"<meta[^>]+property=[\"']og:site_name[\"'][^>]+content=[\"']([^\"']+)", html, _re.I) or \
+            _re.search(r"<meta[^>]+content=[\"']([^\"']+)[\"'][^>]+property=[\"']og:site_name[\"']", html, _re.I)
+        if site:
+            add(site.group(1))
+        title = _re.search(r"<title[^>]*>(.*?)</title>", html, _re.I | _re.S)
+        if title:
+            for part in _re.split(r"\s[|\-–—:·]\s", title.group(1))[:1]:
+                add(part)
+    label = (domain or "").lower().replace("www.", "").split(".")[0]
+    if label:
+        add(" ".join(_re.sub(r"([a-z])([A-Z])", r"\1 \2", label).replace("-", " ").replace("_", " ").split()).title())
+    return out[:4]

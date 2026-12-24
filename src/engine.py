@@ -319,8 +319,16 @@ def investigate(company_name, website, progress=None, should_stop=None,
     if options["registry"] and status == "ok" and not stopped():
         step("score", "Looking the business name up in the Registrar General's register", 95)
         try:
-            register = registry_search.lookup(company_name, searcher=lambda n, s: [])
-            register.pop("web_hits", None)
+            register = None
+            for candidate in registry_search.name_candidates(company_name, company_domain, home.get("html", "") if home.get("ok") else ""):
+                found = registry_search.lookup(candidate, searcher=lambda n, s: [])
+                found.pop("web_hits", None)
+                found["looked_up_as"] = candidate
+                register = register or found
+                if found.get("best") or found.get("error") or found.get("needs_person"):
+                    register = found
+                    break
+            register = register or {"error": "", "matches": [], "best": None, "note": "No usable business name was found to look up."}
         except Exception as error:
             register = {"error": str(error)[:100], "matches": [], "best": None}
     tax = compliance.tax_facts(pages)

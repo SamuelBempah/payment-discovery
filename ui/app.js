@@ -419,6 +419,7 @@ function renderResult(result) {
       h("h3", {}, "Registrar General's register ", h("span", { class: "ai-tag mono", text: g.error ? "NOT SEARCHED" : best ? "NAME FOUND" : "NO CLOSE MATCH" })),
       g.error ? h("p", { class: "muted", text: g.error }) : null,
       best ? h("div", {}, h("b", { text: best.name }), h("span", { class: "muted", text: "  " + (best.type || "") })) : null,
+      g.looked_up_as ? h("div", { class: "muted", text: "Looked up as: " + g.looked_up_as }) : null,
       !best && !g.error ? h("p", { class: "muted", text: "No entry with a near-identical name. The business may be registered under another name, or abroad." }) : null,
       (g.matches || []).filter((m) => !best || m.name !== best.name).slice(0, 6).map((m) => h("div", { class: "muted", text: "Similar: " + m.name + " (" + (m.type || "") + ")" })),
       h("p", { class: "muted", text: "The register shows names and business types only, so a match proves the name is registered, not who is behind it." }),

@@ -1357,3 +1357,11 @@ def test_app_bulk_investigator_feeds_run_bulk_without_double_summarising(monkeyp
     sites = [{"name": "A", "input": "a.test", "domain": "a.test", "rows": 1}]
     batch = bulk.run_bulk(sites, {"payments": True, "facts": False, "kind": "payments"}, investigate=inv)
     assert not batch["rows"][0].get("payments_error") and batch["rows"][0]["payments"]["methods"] == ["Visa"]
+
+
+def test_registry_looks_up_the_trading_name_when_only_a_web_address_is_known():
+    from src import registry
+    html = '<title>Melcom Ghana | Online Shopping</title><meta property="og:site_name" content="Melcom">'
+    assert registry.name_candidates("melcom.com.gh", "melcom.com.gh", html)[:2] == ["Melcom", "Melcom Ghana"]
+    assert registry.name_candidates("Kofi Stores", "kofistores.com.gh")[0] == "Kofi Stores"
+    assert "Home" not in registry.name_candidates("x.com.gh", "x.com.gh", "<title>Home</title>")
