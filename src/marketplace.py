@@ -514,3 +514,37 @@ def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=
                          "by_platform": {p: sum(1 for r in rows if r["platform"] == p) for p in wanted}}
     outcome["notes"] = list(dict.fromkeys(notes))
     return outcome
+
+
+class RelayReader:
+    """The same reader, but every page is opened by the chosen computer's browser (the cogni server), like the TikTok and page crawls.
+    The computer's agent reports each page's text and up to 150 links (addresses cut at 80 characters are dropped). A check or login
+    on its screen is left for a person there, and the page is read again once it has cleared."""
+
+    def __init__(self, relay, say, stopped, minutes=8):
+        self.relay, self.say, self.stopped, self.minutes = relay, say, stopped, minutes
+        self.name = getattr(relay, "name", "") or "the remote computer"
+
+    def close(self):
+        pass
+
+    def get(self, url, scrolls=2, pace="normal"):
+        from . import remote
+        try:
+            checked = lambda outs: any(CHECK_PAGE.search(remote.body_text(o)[:1500]) for o in outs)  # noqa: E731
+            outputs = self.relay.browse(url, min(scrolls, 3), wait={
+                "needed": checked, "ready": lambda outs: not checked(outs) and any(len(remote.body_text(o)) > 300 for o in outs), "settle": 2,
+                "minutes": self.minutes, "stopped": self.stopped,
+                "notify": lambda: self.say(f"{urlparse(url).netloc} is showing a check on {self.name}. Complete it in the browser window there (TillScout never does this for you); "
+                                           f"it carries on by itself. Waiting up to {self.minutes} minutes.", None, None, True)})
+        except Exception as error:
+            return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name}: {str(error)[:120]}"}
+        self.say("Carrying on.", None, None, False)
+        if checked(outputs):
+            return {"ok": False, "status": 403, "html": "", "text": "", "check": "not cleared"}
+        pages = [remote.page_from_read(o, url) for o in outputs]
+        html = "<html><body>" + "".join(p[1].split("<body>", 1)[-1].rsplit("</body>", 1)[0] for p in pages) + "</body></html>"
+        text = "\n".join(dict.fromkeys(line for o in outputs for line in remote.body_text(o).splitlines()))
+        if not text.strip():
+            return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name} returned an empty page"}
+        return {"ok": True, "status": 200, "html": html, "text": text, "check": ""}

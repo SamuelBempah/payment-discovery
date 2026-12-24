@@ -1447,3 +1447,26 @@ def test_register_keeps_the_real_reason_when_the_remote_fallback_also_fails(monk
     monkeypatch.setitem(fetcher.REMOTE, "mode", "always")
     out = registry.lookup("X Co")
     assert out["error"].startswith("Could not use the Registrar General's search: Timeout")
+
+
+def test_marketplace_can_read_every_page_through_the_chosen_computers_browser():
+    from src import marketplace, remote
+    outs = {
+        "https://jiji.com.gh/search?query=wholesale&page=1": 'PAGE: s\nURL: https://jiji.com.gh/search\nTEXT:\nCement GH₵ 95\n\nELEMENTS (use the number with click or type):\n[1] link "Cement" -> /accra/cement-1.html',
+        "https://jiji.com.gh/search?query=wholesale&page=2": "PAGE: s\nURL: x\nTEXT:\n" + "no more results " * 30 + "\n\nELEMENTS (use the number with click or type):",
+        "https://jiji.com.gh/accra/cement-1.html": 'PAGE: p\nURL: https://jiji.com.gh/accra/cement-1.html\nTEXT:\n' + "Cement for sale " * 30 + '\n\nELEMENTS (use the number with click or type):\n[1] link "Kofi Building Supplies" -> /shop/kofi-building',
+        "https://jiji.com.gh/shop/kofi-building": 'PAGE: k\nURL: u\nTEXT:\n' + "On Jiji for 4 years. 63 ads. Wholesale. Call 0244123456. " * 5 + '\n\nELEMENTS (use the number with click or type):',
+    }
+    opened = []
+
+    class FakeRelay:
+        name = "cogni server"
+
+        def browse(self, url, scrolls=0, wait=None):
+            opened.append(url)
+            if url not in outs:
+                raise RuntimeError("not found")
+            return [outs[url]]
+    batch = marketplace.collect(marketplace.RelayReader(FakeRelay(), lambda *a: None, lambda: False), ["jiji"], ["wholesale"], pace="test")
+    assert [r["name"] for r in batch["rows"]] == ["Kofi Building Supplies"] and batch["rows"][0]["listings_total"] == 63
+    assert len(opened) == len(set(opened))  # every page opened once

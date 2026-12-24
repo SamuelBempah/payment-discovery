@@ -624,7 +624,14 @@ class Api:
                 if login is not None:
                     event["login"] = login
                 say(event)
-            reader = marketplace.MarketBrowser(data_dir(), note, self._should_stop, confirmed=self._tt_confirm, show=bool(options.get("show_window")))
+            relay = fetcher.REMOTE["relay"]
+            if relay:
+                note(f"Opening the marketplaces in the browser on {relay.name or 'the chosen computer'}.", 2)
+                reader = marketplace.RelayReader(relay, note, self._should_stop)
+            else:
+                if self._remote_problem:
+                    note(self._remote_problem + " Using this PC's browser instead.", 2)
+                reader = marketplace.MarketBrowser(data_dir(), note, self._should_stop, confirmed=self._tt_confirm, show=bool(options.get("show_window")))
             investigate = self._bulk_investigator(settings)
             site_fn = (lambda url, name: bulk.summarise_payments(investigate(name, url))) if options.get("check_sites") else None
             key = "|".join(platforms) + "#" + "|".join(queries)
