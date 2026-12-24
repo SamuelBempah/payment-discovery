@@ -204,6 +204,8 @@ window.Tools = (() => {
           batch.report ? h("p", { class: "muted", text: [batch.report.unreachable + " not reachable", batch.report.unresolved ? batch.report.unresolved + " websites not found" : "", batch.report.needs_check ? batch.report.needs_check + " guessed websites to check" : "",
             batch.report.reused ? batch.report.reused + " reused from the interrupted run" : "", batch.report.errors ? batch.report.errors + " with errors" : ""].filter(Boolean).join(" · ") }) : null),
         exportButtons(batch.id)),
+      (batch.changed || []).length ? h("div", { class: "card" }, h("h3", { text: "Changed since the last run of this list" }),
+        batch.changed.map((c) => h("div", {}, h("b", { text: c.domain }), h("div", { class: "muted", text: c.changes.join(" · ") })))) : null,
       batch.report && batch.report.overview && batch.report.overview.checked ? overviewCard(batch.report.overview) : null,
       (batch.links || []).length ? h("div", { class: "card" }, h("h3", { text: "Sites that appear to share an operator" }),
         batch.links.map((g) => h("div", {}, h("b", { text: g.sites.join(" · ") }), h("div", { class: "muted mono", text: g.shared.map((s) => s.kind + ": " + s.value).join(", ") })))) : null,

@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import find_website, account, bulk, compare, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, social, storage, tiktok, updater
+from src import casefile, find_website, account, bulk, compare, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, social, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import windowstate
@@ -244,6 +244,19 @@ class Api:
         (export.export_xlsx if fmt == "xlsx" else export.export_csv)(result, path)
         return {"ok": True, "path": path}
 
+    def export_casefile(self, run_id):
+        result = storage.get_run(int(run_id))
+        if not result:
+            return {"ok": False, "error": "Report not found."}
+        chosen = self._dialog("SAVE", save_filename=f"{_safe_name(result['company'])}-case-file.docx")
+        if not chosen:
+            return {"ok": False, "cancelled": True}
+        path = chosen if isinstance(chosen, str) else chosen[0]
+        if not path.lower().endswith(".docx"):
+            path += ".docx"
+        casefile.build(result, path)
+        return {"ok": True, "path": path}
+
     # ---- bulk website list and TikTok -----------------------------------------
     def _dialog(self, kind, **kwargs):
         import webview
@@ -338,6 +351,12 @@ class Api:
                         "profiler": None, "title": str(options.get("title") or "Website list")[:80]},
                 progress=lambda event: self._push("onBulk", event), should_stop=self._should_stop,
                 investigate=investigate, prefilled=prefilled, checkpoint=checkpoint)
+            try:
+                earlier = [b for b in storage.list_batches("bulk") if b["title"] == batch.get("title")][:1]
+                if earlier:
+                    batch["changed"] = bulk.diff_rows((storage.get_batch(earlier[0]["id"]) or {}).get("rows", []), batch["rows"])
+            except Exception:
+                pass
             batch["rows"] += [bulk.unresolved_row(u) for u in unresolved]
             batch["count"] = len(batch["rows"])
             batch["report"]["unresolved"] = len(unresolved)

@@ -1181,3 +1181,32 @@ def test_bulk_summary_keeps_single_check_detail_and_overview():
     assert summary["method_certainty"] == {"Visa": "Confirmed"} and summary["platform"] == "WooCommerce" and summary["checkout_options"] == ["Card"]
     o = bulk.overview([{"payments": summary}, {"payments": None}])
     assert o["checked"] == 1 and o["channels"] == {"Online": 1} and o["priority"] == {"High": 1} and o["providers"] == [("Paystack", 1)]
+
+
+def test_case_file_is_built_with_evidence_and_picture(tmp_path):
+    from docx import Document
+    from src import casefile, compliance
+    snap = compliance.snapshot(open("assets/tillscout.png", "rb").read() if __import__("os").path.exists("assets/tillscout.png") else b"", str(tmp_path / "ev"), "a.test", "https://a.test/")
+    result = {"company": "Kofi Shop", "website": "https://a.test/", "created": "2026-01-01", "status": "ok", "channel": "Online", "channel_label": "Online",
+              "channel_certainty": {"level": "Confirmed", "reasons": ["listed on checkout"], "next": ""}, "review": {"priority": "High", "reasons": ["no tax number"]},
+              "methods": [{"category": "Cards", "term": "Visa", "confidence": "High", "certainty": "Confirmed", "pages": {"https://a.test/checkout": "company website"}}],
+              "evidence": [{"category": "Cards", "term": "Visa", "page": "https://a.test/checkout", "quote": "We accept Visa"}], "providers": [{"provider": "Paystack", "pages": {"https://a.test/": "x"}}],
+              "tax": {"tin": ["C0012345678"], "registration": [], "vat": [], "gps": []}, "checkout_options": ["Card"], "store_facts": [], "snapshot": snap,
+              "identifiers": {"Meta pixel": ["1"]}, "sources": [{"source": "company website", "url": "https://a.test/"}]}
+    path = casefile.build(result, str(tmp_path / "case.docx"))
+    text = " ".join(p.text for p in Document(path).paragraphs) + " ".join(c.text for t in Document(path).tables for r in t.rows for c in r.cells)
+    assert "We accept Visa" in text and "C0012345678" in text and "Confirmed" in text and "not been verified" in text
+
+
+def test_bulk_diff_and_registrant_links():
+    from src import bulk
+    old = [{"domain": "a.test", "payments": {"channel": "Online", "methods": ["Visa"], "providers": []}}]
+    new = [{"domain": "a.test", "payments": {"channel": "Both", "methods": ["Visa", "MTN MoMo"], "providers": ["Paystack"]}}, {"domain": "b.test", "payments": {"channel": "Online", "methods": [], "providers": []}}]
+    changes = bulk.diff_rows(old, new)
+    assert [c["domain"] for c in changes] == ["a.test", "b.test"] and any("New methods: MTN MoMo" in n for n in changes[0]["changes"]) and changes[1]["changes"] == ["New in this run"]
+    sites = [{"name": n, "input": n, "domain": n, "rows": 1} for n in ("x.test", "y.test", "z.test")]
+    infos = {"x.test": "Kofi Holdings Ltd", "y.test": "Kofi Holdings Ltd", "z.test": "REDACTED FOR PRIVACY"}
+    lookup = lambda domain, **k: {"domain": domain, "resolves": True, "flags": [], "registrant": infos[domain]}  # noqa: E731
+    investigate = lambda name, url: {"channel": "Online", "methods": [], "providers": [], "status": "ok", "identifiers": {}}  # noqa: E731
+    batch = bulk.run_bulk(sites, {"payments": True}, lookup=lookup, investigate=investigate)
+    assert batch["links"] == [{"sites": ["x.test", "y.test"], "shared": [{"kind": "Registrant", "value": "kofi holdings ltd"}]}]

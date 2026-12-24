@@ -223,6 +223,32 @@ def summarise_payments(result):
             "snapshot": result.get("snapshot") or {}, "coverage": result.get("coverage", {})}
 
 
+def diff_rows(previous, rows):
+    """Compare a list run with the last run of the same list: sites whose channel, methods or providers changed, and new sites. Marks each row's payments['changed']."""
+    before = {r["domain"]: r.get("payments") for r in previous if r.get("domain") and r.get("payments")}
+    out = []
+    for row in rows:
+        now, old = row.get("payments"), before.get(row.get("domain"))
+        if not now:
+            continue
+        if old is None:
+            now["changed"] = ["New in this run"] if before else []
+        else:
+            notes = []
+            if (old.get("channel") or "").split(" (")[0] != (now.get("channel") or "").split(" (")[0]:
+                notes.append(f"Channel {old.get('channel')} to {now.get('channel')}")
+            for label, key in (("methods", "methods"), ("providers", "providers")):
+                gained, lost = sorted(set(now.get(key, [])) - set(old.get(key, []))), sorted(set(old.get(key, [])) - set(now.get(key, [])))
+                if gained:
+                    notes.append(f"New {label}: " + ", ".join(gained))
+                if lost:
+                    notes.append(f"No longer seen {label}: " + ", ".join(lost))
+            now["changed"] = notes
+        if now.get("changed"):
+            out.append({"domain": row["domain"], "changes": now["changed"]})
+    return out
+
+
 def overview(rows):
     """Counts across a finished list: channels, certainty, review priority, most common methods and providers."""
     from collections import Counter
@@ -346,7 +372,13 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
               "needs_check": sum(1 for r in done_rows if (r.get("resolution") or {}).get("needs_check")),
               "blocked": sum(1 for r in done_rows if (r.get("payments") or {}).get("status") == "blocked")}
     from . import compliance
-    shaped = [{"domain": r["domain"], "identifiers": (r.get("payments") or {}).get("identifiers")} for r in done_rows if r.get("payments")]
+    def shaped_ids(r):
+        ids = dict((r.get("payments") or {}).get("identifiers") or {})
+        who = (r.get("info") or {}).get("registrant") or ""
+        if who and not re.search(r"redacted|privacy|proxy|whoisguard|withheld|not disclosed|data protected", who, re.I):
+            ids["Registrant"] = [who.strip().lower()]
+        return ids
+    shaped = [{"domain": r["domain"], "identifiers": shaped_ids(r)} for r in done_rows if r.get("payments")]
     groups = compliance.related(shaped)
     for row in done_rows:
         group = next((g for g in groups if row["domain"] in g["sites"]), None)

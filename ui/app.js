@@ -371,6 +371,7 @@ function renderResult(result) {
       h("div", { class: "res-actions" },
         result.id ? h("button", { class: "btn btn-sm", type: "button", onclick: (e) => exportRun(result.id, "xlsx", e.currentTarget) }, "Export Excel") : null,
         result.id ? h("button", { class: "btn btn-sm btn-ghost", type: "button", onclick: (e) => exportRun(result.id, "csv", e.currentTarget) }, "Export CSV") : null,
+        result.id ? h("button", { class: "btn btn-sm", type: "button", onclick: async (e) => { const o = await api().export_casefile(result.id); if (o.ok) toast("Saved: " + o.path); else if (!o.cancelled) toast(o.error || "Could not save."); } }, "Case file (Word)") : null,
         h("button", { class: "btn btn-sm btn-signal", type: "button", onclick: newScan }, "New crawl"))));
 
   if (result.status === "blocked") {
