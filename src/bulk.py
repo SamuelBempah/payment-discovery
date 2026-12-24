@@ -295,8 +295,10 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
                 emit({"done": counter["done"], "total": total, "phase": "facts", "percent": int(70 * counter["done"] / max(total, 1)),
                       "message": f"Reused earlier result for {site['domain']}", "row": row})
             return
-        info = lookup(site["input"] or site["domain"], progress=None, wayback=options.get("wayback", True),
-                      use_browser=options.get("use_browser", True))
+        if options.get("facts", True):
+            info = lookup(site["input"] or site["domain"], progress=None, wayback=options.get("wayback", True), use_browser=options.get("use_browser", True))
+        else:  # payment crawl only: no registrar, DNS or certificate look-ups
+            info = {"domain": site["domain"], "resolves": True, "flags": []}
         row = {"name": site["name"], "input": site["input"], "domain": site["domain"], "info": info,
                "payments": None, "profile": None}
         if site.get("resolution"):
@@ -399,6 +401,6 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
                 row["payments"]["review"]["priority"] = "High" if s >= 5 else "Medium" if s >= 3 else "Low"
     report["linked_groups"] = len(groups)
     report["overview"] = overview(done_rows)
-    return {"kind": "bulk", "title": options.get("title", "Website list"), "created": datetime.now(timezone.utc).isoformat(), "links": groups,
+    return {"kind": options.get("kind", "bulk"), "title": options.get("title", "Website list"), "created": datetime.now(timezone.utc).isoformat(), "links": groups,
             "options": {k: options.get(k) for k in ("payments", "business")},
             "count": len(finished), "stopped": stopped(), "rows": finished, "report": report}

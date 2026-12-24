@@ -201,6 +201,31 @@ def bulk_table(batch):
     return headers, rows
 
 
+def payments_table(batch):
+    """The Crawler's list mode: one row per site or company name, payment findings only."""
+    headers = ["Name", "Website", "Website found by", "Payment channel", "How sure", "Payment methods", "Method certainty", "Payment providers", "Listed on checkout",
+               "Shop platform", "Review priority", "Why", "Tax numbers published", "Registrar General match", "Social pages", "Linked sites", "Changed since last run", "Status"]
+    rows = []
+    changed = {c["domain"]: c["changes"] for c in batch.get("changed", [])}
+    for row in batch.get("rows", []):
+        pay = row.get("payments") or {}
+        registry = pay.get("registry") or {}
+        found_by = ""
+        if row.get("resolution"):
+            found_by = "Search (check this)" if row["resolution"].get("needs_check") else "Search"
+        elif row.get("input"):
+            found_by = "Given in the file"
+        rows.append([row.get("name", ""), row.get("domain", ""), found_by, pay.get("channel", ""), pay.get("certainty", ""), _join(pay.get("methods", [])),
+                     _join(f"{k}: {v}" for k, v in (pay.get("method_certainty") or {}).items()), _join(pay.get("providers", [])), _join(pay.get("checkout_options", [])),
+                     pay.get("platform", ""), (pay.get("review") or {}).get("priority", ""), _join((pay.get("review") or {}).get("reasons", [])),
+                     _join((pay.get("tax") or {}).get("tin", []) + (pay.get("tax") or {}).get("registration", [])),
+                     (registry.get("name") and f"{registry['name']} ({registry.get('type', '')})") or ("No close match" if registry and not registry.get("error") else ""),
+                     _join(f"{s.get('platform')}: {s.get('url')}" for s in pay.get("social", [])), _join(pay.get("related", [])),
+                     _join(changed.get(row.get("domain"), [])),
+                     "Website not found" if row.get("unresolved") else (pay.get("status") or row.get("payments_error", ""))])
+    return headers, rows
+
+
 def tiktok_table(batch):
     headers = ["Handle", "TikTok page", "Name", "Followers", "Bio", "Link in bio", "Phones", "Emails", "WhatsApp", "Ghana evidence",
                "Business evidence", "Confidence", "Found by search", "Video links", "Payment mode", "Payment named", "How it takes orders", "Payment links",
@@ -256,7 +281,7 @@ def export_batch(batch, path, fmt):
             _sheet(workbook, "Ghana resellers", rhead, rrows, [24, 28, 30, 16, 18, 26, 26, 34, 34, 22, 14])
         workbook.save(path)
         return
-    headers, rows = (tiktok_table if batch.get("kind") == "tiktok" else bulk_table)(batch)
+    headers, rows = {"tiktok": tiktok_table, "payments": payments_table}.get(batch.get("kind"), bulk_table)(batch)
     if fmt == "csv":
         with open(path, "w", newline="", encoding="utf-8-sig") as handle:
             writer = csv.writer(handle)

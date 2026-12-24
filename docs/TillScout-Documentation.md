@@ -93,7 +93,7 @@ The left menu has six entries.
    - **Business profile** (owner, locations, contacts, registration, residency indicator).
 5. **Export** to Excel or CSV from the result or from History.
 
-The Crawler screen also has a button **"Crawl a whole list for payments"**, which opens the Website list screen with the payment crawl switched on.
+The Crawler screen also has its own **list mode** ("Check a whole list for payment methods"). Choose an Excel, CSV or text file of websites, company names, or both. Every row gets the full single-site payment check (methods, providers, how sure, checkout, Registrar General, review priority), with **no domain, hosting or certificate look-ups**. Results stay on the Crawler screen, are saved under their own "previous lists", can be paused, stopped, resumed after an interruption and exported (Excel or CSV, payment columns only). The **Website list** menu is separate: it collects registration, DNS and hosting facts, with the payment check as an option.
 
 ### 3.2 Prospects
 

@@ -40,6 +40,7 @@ class Api:
         self._installing = False
         self._pending_sites = []
         self._pending_names = []
+        self._cb_sites, self._cb_names = [], []
         self._pending_entities = []
         self._pending_resellers = []
 
@@ -285,7 +286,7 @@ class Api:
                 return {"error": "The business profile could not be built: " + str(error)[:160]}
         return run
 
-    def pick_sites_file(self):
+    def pick_sites_file(self, target="list"):
         chosen = self._dialog("OPEN", file_types=("Website lists (*.xlsx;*.xlsm;*.csv;*.txt)", "All files (*.*)"))
         if not chosen:
             return {"ok": False, "cancelled": True}
@@ -296,10 +297,27 @@ class Api:
             return {"ok": False, "error": "That file could not be read: " + str(error)[:120]}
         if not found["sites"] and not found["names"]:
             return {"ok": False, "error": "No website addresses or company names were found in that file."}
-        self._pending_sites, self._pending_names = found["sites"], found["names"]
+        if target == "crawler":
+            self._cb_sites, self._cb_names = found["sites"], found["names"]
+        else:
+            self._pending_sites, self._pending_names = found["sites"], found["names"]
         return {"ok": True, "file": os.path.basename(path), "count": len(found["sites"]), "names": len(found["names"]), "rows_read": found["rows_read"],
                 "skipped": found["skipped"], "preview": [{"name": x["name"], "domain": x["domain"]} for x in found["sites"][:8]],
                 "name_preview": [x["name"] for x in found["names"][:6]]}
+
+    def crawler_bulk_start(self, options):
+        """The Crawler's own bulk mode: every site or company name in the file gets the full payment check; no registrar or hosting look-ups."""
+        options = dict(options or {})
+        if not self._cb_sites and not self._cb_names:
+            return {"ok": False, "error": "Choose a file first."}
+        if self._busy():
+            return {"ok": False, "error": "Something is already running."}
+        self._stop.clear()
+        self._paused.clear()
+        self._worker = threading.Thread(target=self._run_bulk, args=(list(self._cb_sites) + list(self._cb_names), dict(options, payments=True)),
+                                        kwargs={"channel": "CrawlBulk", "kind": "payments", "facts": False}, daemon=True)
+        self._worker.start()
+        return {"ok": True}
 
     def bulk_checkpoint(self):
         """True when an interrupted list run can be continued."""
@@ -325,7 +343,7 @@ class Api:
             name, url, should_stop=stop or self._should_stop, max_pages=pages, use_browser=settings["use_browser"],
             delay=settings["page_delay"], options=options))
 
-    def _run_bulk(self, sites, options):
+    def _run_bulk(self, sites, options, channel="Bulk", kind="bulk", facts=True):
         settings = self._settings()
 
         investigate = None
@@ -341,18 +359,18 @@ class Api:
                     ranked = find_website.rank_candidates(name, found)
                     auto = next((c for c in ranked if find_website.confident_match(name, c)), None)
                     return {"auto": auto, "candidates": ranked[:4], "how": "search"}
-                resolved, unresolved = bulk.resolve_names(names, pick, progress=lambda e: self._push("onBulk", e), should_stop=self._should_stop)
+                resolved, unresolved = bulk.resolve_names(names, pick, progress=lambda e: self._push("on" + channel, e), should_stop=self._should_stop)
                 have = {s["domain"] for s in sites}
                 sites += [s for s in resolved if s["domain"] not in have]
-            checkpoint = bulk.BulkCheckpoint(os.path.join(data_dir(), "bulk-checkpoint.json"), bulk.list_key(sites + unresolved))
+            checkpoint = bulk.BulkCheckpoint(os.path.join(data_dir(), "bulk-checkpoint.json" if kind == "bulk" else "crawler-checkpoint.json"), bulk.list_key(sites + unresolved))
             prefilled = checkpoint.load() if options.get("resume", True) else {}
             batch = bulk.run_bulk(
-                sites, {"payments": bool(options.get("payments")), "crawl_workers": 1 if fetcher.REMOTE["relay"] else 3, "wayback": True, "use_browser": settings["use_browser"],
+                sites, {"payments": bool(options.get("payments")), "facts": facts, "kind": kind, "crawl_workers": 1 if fetcher.REMOTE["relay"] else 3, "wayback": True, "use_browser": settings["use_browser"],
                         "profiler": None, "title": str(options.get("title") or "Website list")[:80]},
-                progress=lambda event: self._push("onBulk", event), should_stop=self._should_stop,
+                progress=lambda event: self._push("on" + channel, event), should_stop=self._should_stop,
                 investigate=investigate, prefilled=prefilled, checkpoint=checkpoint)
             try:
-                earlier = [b for b in storage.list_batches("bulk") if b["title"] == batch.get("title")][:1]
+                earlier = [b for b in storage.list_batches(kind) if b["title"] == batch.get("title")][:1]
                 if earlier:
                     batch["changed"] = bulk.diff_rows((storage.get_batch(earlier[0]["id"]) or {}).get("rows", []), batch["rows"])
             except Exception:
@@ -363,9 +381,9 @@ class Api:
             if not batch["stopped"]:
                 checkpoint.clear()
             batch["id"] = storage.save_batch(batch)
-            self._push("onBulkDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"]})
+            self._push("on" + channel + "Done", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"]})
         except Exception as error:
-            self._push("onBulkError", {"message": str(error)[:300]})
+            self._push("on" + channel + "Error", {"message": str(error)[:300]})
 
     # ---- prospect reports (non-resident entities) ---------------------
     def prospect_pick(self, which):

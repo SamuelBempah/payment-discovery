@@ -1277,3 +1277,20 @@ def test_remote_pages_are_opened_once_and_extra_tabs_are_closed():
     ctx.handler(popup)
     ctx.handler(main)
     assert popup.closed and not main.closed
+
+
+def test_crawler_list_mode_skips_domain_lookups_and_has_its_own_export(tmp_path):
+    from src import bulk, export
+    sites = [{"name": "A", "input": "a.test", "domain": "a.test", "rows": 1}]
+    called = []
+    lookup = lambda *a, **k: called.append(1) or {"domain": "a.test", "resolves": True, "flags": []}  # noqa: E731
+    investigate = lambda name, url: {"channel": "Online", "channel_certainty": {"level": "Confirmed"}, "methods": [{"term": "Visa", "certainty": "Confirmed"}],  # noqa: E731
+                                     "providers": [{"provider": "Paystack"}], "status": "ok", "review": {"priority": "High", "reasons": ["x"]},
+                                     "registry": {"best": {"name": "A LIMITED", "type": "Company Limited by Shares"}, "matches": []}, "social": []}
+    batch = bulk.run_bulk(sites, {"payments": True, "facts": False, "kind": "payments", "title": "T"}, lookup=lookup, investigate=investigate)
+    assert not called and batch["kind"] == "payments" and batch["rows"][0]["payments"]["methods"] == ["Visa"]
+    head, rows = export.payments_table(batch)
+    assert head[0] == "Name" and rows[0][3] == "Online" and "A LIMITED (Company Limited by Shares)" in rows[0] and "Paystack" in rows[0]
+    path = str(tmp_path / "p.csv")
+    export.export_batch(batch, path, "csv")
+    assert "Registrar General match" in open(path, encoding="utf-8-sig").read()

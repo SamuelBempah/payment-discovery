@@ -77,11 +77,38 @@
           <button class="btn btn-signal btn-lg" type="submit">Find website</button>
         </form>
         <button id="toggle-manual" class="link-btn" type="button">I already know the website</button>
-        <div class="row-actions"><button id="scan-bulk" class="btn btn-ghost" type="button">Crawl a whole list for payments (.txt, Excel or CSV)&hellip;</button></div>
+        <div class="row-actions"><button id="scan-bulk" class="btn btn-ghost" type="button">Check a whole list for payment methods (.txt, Excel or CSV)&hellip;</button></div>
         <div id="manual-wrap" class="manual" hidden>
           <input id="manual-url" class="input" type="text" placeholder="https://www.example.com" spellcheck="false">
         </div>
       </div>
+
+      <div id="st-cbulk" class="stage wide" hidden>
+        <p class="eyebrow mono">CRAWLER &middot; LIST MODE</p>
+        <h2>Check payment methods for a whole list</h2>
+        <p class="lede">Choose an Excel, CSV or text file of websites, company names, or both. Every one gets the same full payment check as a single company: methods, providers, how sure it is, the checkout, the Registrar General's register and a review priority. No domain or hosting look-ups: this list is for payment methods only.</p>
+        <div class="card tool-card">
+          <div class="tool-row">
+            <button id="cb-pick" class="btn btn-signal" type="button">Choose file&hellip;</button>
+            <span class="muted" id="cb-file">Excel (.xlsx), CSV or a .txt file, one website or company name per line.</span>
+          </div>
+          <div id="cb-preview" class="tool-preview" hidden></div>
+          <div class="row-actions"><button id="cb-go" class="btn btn-signal" type="button" disabled>Start</button> <button id="cb-back" class="btn btn-ghost" type="button">Back to the Crawler</button></div>
+        </div>
+        <h3 class="tool-h">Previous lists</h3>
+        <div id="cb-recent"></div>
+      </div>
+
+      <div id="st-cbulk-run" class="stage wide" hidden>
+        <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>CHECKING PAYMENT METHODS</p>
+        <h2 id="cb-title">Working&hellip;</h2>
+        <div class="bar"><div class="bar-fill" id="cb-bar"></div></div>
+        <p class="muted mono" id="cb-note"></p>
+        <div id="cb-live" class="tool-live"></div>
+        <div class="row-actions"><button id="cb-pause" class="btn btn-ghost" type="button">Pause</button> <button id="cb-stop" class="btn btn-ghost" type="button">Stop and keep what is done</button></div>
+      </div>
+
+      <div id="st-cbulk-result" class="stage wide" hidden></div>
 
       <div id="st-searching" class="stage center" hidden>
         <div class="radar"><span></span><span></span><span></span></div>

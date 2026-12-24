@@ -185,6 +185,114 @@ window.Tools = (() => {
     else if (!out.cancelled) toast(out.error || "Could not save.");
   }
 
+  /* ---------- the Crawler's own list mode (payment methods only) ---------- */
+  const CB = ["#st-cbulk", "#st-cbulk-run", "#st-cbulk-result"];
+  const SCAN = ["#st-idle", "#st-searching", "#st-candidates", "#st-running", "#st-loading", "#st-result"];
+  const showScan = (name) => [...SCAN, ...CB].forEach((id) => { $(id).hidden = id !== name; });
+  let cbPicked = null;
+
+  function chip(text, cls) { return h("span", { class: "ai-tag mono" + (cls ? " " + cls : ""), text: String(text).toUpperCase() }); }
+
+  function payRow(row) {
+    const pay = row.payments || {};
+    const review = pay.review || {};
+    const registry = pay.registry || {};
+    const title = row.domain || row.name;
+    return h("details", { class: "site-row" },
+      h("summary", {},
+        h("div", {}, h("strong", { text: title }), row.name && row.name !== title ? h("div", { class: "muted", text: row.name }) : null,
+          row.resolution ? h("div", { class: "muted", text: row.resolution.needs_check ? "Website guessed from search: please check" : "Website found by search" }) : null),
+        h("span", { class: "hide-sm", text: row.unresolved ? "Website not found" : (pay.channel || pay.status || "—") }),
+        h("span", { class: "hide-sm muted", text: (pay.methods || []).slice(0, 3).join(", ") || "no method found" }),
+        review.priority ? chip(review.priority) : h("span", {}),
+        h("span", { class: "chev", text: "›" })),
+      h("div", { class: "site-body" },
+        row.unresolved ? h("p", { class: "muted", text: "No website was found for this name. Check it by hand." }) : null,
+        pay.channel ? h("dl", { class: "facts" }, [fact("Channel", pay.channel), fact("How sure", pay.certainty), fact("Methods", (pay.methods || []).map((m) => m + (pay.method_certainty && pay.method_certainty[m] ? " (" + pay.method_certainty[m].toLowerCase() + ")" : ""))),
+          fact("Providers", pay.providers), fact("Listed on checkout", pay.checkout_options), fact("Platform", pay.platform),
+          fact("Registrar General", registry.name ? registry.name + (registry.type ? " (" + registry.type + ")" : "") : (registry.error ? "not searched" : (pay.registry ? "no close name match" : ""))),
+          fact("Social pages", (pay.social || []).map((s) => s.platform + " " + (s.match || ""))), fact("Linked sites", pay.related), fact("Changed since last run", pay.changed)].filter(Boolean).flat()) : null,
+        pay.certainty_reasons && pay.certainty_reasons.length ? h("div", { class: "muted", text: "Why: " + pay.certainty_reasons.join("; ") }) : null,
+        pay.next ? h("div", { class: "muted", text: "Next step: " + pay.next }) : null,
+        (review.reasons || []).length ? h("div", {}, h("div", { class: "sub-h", text: "Review priority: " + (review.priority || "") }), review.reasons.map((x) => h("div", { class: "muted", text: "• " + x }))) : null,
+        row.payments_error ? h("p", { class: "muted", text: "Payment check: " + row.payments_error }) : null));
+  }
+
+  function renderCrawlerList(batch) {
+    const rows = batch.rows || [];
+    const score = (r) => (((r.payments || {}).review || {}).score || 0);
+    $("#st-cbulk-result").replaceChildren(
+      h("div", { class: "tool-head" },
+        h("div", {}, h("p", { class: "eyebrow mono", text: "CRAWLER · LIST MODE" }),
+          h("h2", { text: rows.length + (rows.length === 1 ? " site" : " sites") + " checked for payment methods" }),
+          h("p", { class: "muted", text: (batch.report ? [batch.report.unreachable + " not reachable", batch.report.unresolved ? batch.report.unresolved + " names with no website found" : "", batch.report.needs_check ? batch.report.needs_check + " guessed websites to check" : "", batch.report.reused ? batch.report.reused + " reused from an interrupted run" : "", batch.report.errors ? batch.report.errors + " with errors" : ""].filter(Boolean).join(" · ") : "") + (batch.stopped ? " · stopped early" : "") })),
+        exportButtons(batch.id)),
+      batch.report && batch.report.overview && batch.report.overview.checked ? overviewCard(batch.report.overview) : null,
+      (batch.changed || []).length ? h("div", { class: "card" }, h("h3", { text: "Changed since the last run of this list" }), batch.changed.map((c) => h("div", {}, h("b", { text: c.domain }), h("div", { class: "muted", text: c.changes.join(" · ") })))) : null,
+      (batch.links || []).length ? h("div", { class: "card" }, h("h3", { text: "Sites that appear to share an operator" }),
+        batch.links.map((g) => h("div", {}, h("b", { text: g.sites.join(" · ") }), h("div", { class: "muted mono", text: g.shared.map((s) => s.kind + ": " + s.value).join(", ") })))) : null,
+      h("div", { class: "card hist" }, rows.slice().sort((a, b) => score(b) - score(a)).map(payRow)),
+      h("div", { class: "row-actions" }, h("button", { class: "btn btn-ghost", type: "button", onclick: () => { showScan("#st-cbulk"); loadCrawlerLists(); } }, "Back")));
+    showScan("#st-cbulk-result");
+  }
+
+  async function loadCrawlerLists() {
+    const box = $("#cb-recent");
+    const list = await api().batches("payments");
+    box.replaceChildren();
+    if (!list.length) { box.append(h("p", { class: "muted", text: "Nothing yet." })); return; }
+    box.append(h("div", { class: "card hist" }, list.map((b) => h("div", { class: "hist-row" },
+      h("div", {}, h("div", { class: "hist-name", text: b.title }), h("div", { class: "hist-site mono", text: b.count + " sites" })),
+      h("span", {}), h("span", {}), h("span", { class: "hist-date", text: formatDate(b.created) }),
+      h("div", { class: "hist-actions" },
+        h("button", { class: "btn btn-sm", type: "button", onclick: async () => { const batch = await api().get_batch(b.id); if (batch) renderCrawlerList(batch); else toast("That list is no longer available."); } }, "Open"),
+        h("button", { class: "btn btn-sm btn-ghost btn-danger", type: "button", onclick: async () => { if (!confirm("Delete this saved list?")) return; await api().delete_batch(b.id); loadCrawlerLists(); } }, "Delete"))))));
+  }
+
+  function wireCrawlerList() {
+    $("#scan-bulk").addEventListener("click", () => { showScan("#st-cbulk"); loadCrawlerLists(); });
+    $("#cb-back").addEventListener("click", () => showScan("#st-idle"));
+    $("#cb-pick").addEventListener("click", async (e) => {
+      const out = await withBusy(e.currentTarget, "Reading…", () => api().pick_sites_file("crawler"));
+      if (!out.ok) { if (!out.cancelled) toast(out.error || "Could not read that file."); return; }
+      cbPicked = out;
+      $("#cb-file").textContent = out.file;
+      const box = $("#cb-preview");
+      box.hidden = false;
+      box.replaceChildren(h("div", {}, h("b", { text: out.count + " websites" + (out.names ? " and " + out.names + " company names" : "") }), " found in " + out.rows_read + " rows. First few: " +
+        out.preview.map((p) => p.domain).concat(out.name_preview || []).slice(0, 8).join(", ") + "…"),
+        out.names ? h("div", { class: "muted", text: "Company names with no website are searched for first. Matches it is not sure of are marked 'check'." }) : null);
+      $("#cb-go").disabled = false;
+    });
+    $("#cb-go").addEventListener("click", async () => {
+      const out = await api().crawler_bulk_start({ title: cbPicked ? cbPicked.file : "Payment list" });
+      if (!out.ok) { toast(out.error); return; }
+      $("#cb-title").textContent = (cbPicked.count + (cbPicked.names || 0)) + " sites";
+      $("#cb-live").replaceChildren();
+      $("#cb-bar").style.transform = "scaleX(0.02)";
+      $("#cb-note").textContent = "Starting…";
+      showScan("#st-cbulk-run");
+    });
+    $("#cb-stop").addEventListener("click", (e) => { setBusy(e.currentTarget, true, "Stopping…"); api().stop(); setTimeout(() => setBusy(e.currentTarget, false), 4000); });
+    $("#cb-pause").addEventListener("click", (e) => {
+      const paused = e.currentTarget.dataset.paused === "1";
+      (paused ? api().resume() : api().pause());
+      e.currentTarget.dataset.paused = paused ? "0" : "1";
+      e.currentTarget.textContent = paused ? "Pause" : "Resume";
+    });
+  }
+  window.TS.onCrawlBulk = (event) => {
+    progressTo("#cb", event);
+    if (event.row && event.row.payments) addLive("#cb-live", (event.row.payments.channel || "") + " · " + (event.row.payments.methods || []).slice(0, 3).join(", "), event.row.domain);
+    else if (event.message) addLive("#cb-live", event.message, event.phase || "");
+  };
+  window.TS.onCrawlBulkDone = async (info) => {
+    const batch = await api().get_batch(info.id);
+    renderCrawlerList(batch);
+    toast(info.stopped ? "Stopped. What was done is saved." : "Done. " + info.count + " sites checked.");
+  };
+  window.TS.onCrawlBulkError = (info) => { toast("Something went wrong: " + info.message); showScan("#st-cbulk"); };
+
   function overviewCard(o) {
     const line = (label, obj) => Object.keys(obj || {}).length ? h("div", {}, h("b", { text: label + ": " }), Object.entries(obj).map(([k, v]) => k + " " + v).join(" · ")) : null;
     const pairs = (label, list) => (list || []).length ? h("div", {}, h("b", { text: label + ": " }), list.map(([k, v]) => k + " (" + v + ")").join(", ")) : null;
@@ -324,8 +432,7 @@ window.Tools = (() => {
 
   let picked = null;
   function wire() {
-    const fromCrawler = document.getElementById("scan-bulk");
-    if (fromCrawler) fromCrawler.addEventListener("click", () => { $("#bulk-payments").checked = true; document.querySelector('.nav-btn[data-view="bulk"]').click(); });
+    wireCrawlerList();
     $("#bulk-pick").addEventListener("click", async (e) => {
       const out = await withBusy(e.currentTarget, "Reading…", () => api().pick_sites_file());
       if (!out.ok) { if (!out.cancelled) toast(out.error || "Could not read that file."); return; }

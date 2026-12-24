@@ -77,7 +77,7 @@ function skeletonRows(count) {
 }
 
 /* ---------- views and stages ---------- */
-const STAGES = ["idle", "searching", "candidates", "running", "loading", "result"];
+const STAGES = ["idle", "searching", "candidates", "running", "loading", "result", "cbulk", "cbulk-run", "cbulk-result"];
 
 function setStage(name) {
   for (const stage of STAGES) $("#st-" + stage).hidden = stage !== name;
