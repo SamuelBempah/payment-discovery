@@ -1496,3 +1496,45 @@ def test_officer_status_for_sellers_is_saved_and_applied_to_exports(tmp_path, mo
     api = app.Api.__new__(app.Api)
     assert api.market_set_status("jiji:shop/kofi", "To review", "visit shop")["ok"] and not api.market_set_status("k", "Bogus")["ok"]
     assert api.market_notes()["jiji:shop/kofi"]["status"] == "To review"
+
+
+def test_marketplace_still_finds_adverts_when_the_link_pattern_is_wrong_and_explains_an_empty_page():
+    from src import marketplace
+    html = '<a href="/x/very-long-title-abc123"><img alt="Bag of rice"> Rice 50kg GH₵ 450</a><a href="/help">Help</a><a href="https://other.com/p">Other GH₵ 5</a>'
+    found = marketplace.parse_results(html, "https://jiji.com.gh/search", r"jiji\.com\.gh/never-matches\.html")
+    assert [a["url"] for a in found] == ["https://jiji.com.gh/x/very-long-title-abc123"] and found[0]["price"] == 450.0
+    seller = marketplace.parse_listing_page('<a href="/store/ama-hub">Ama Hub</a>', "", "https://jiji.com.gh/x/1", r"nothing", "jiji.com.gh")
+    assert seller == {"name": "Ama Hub", "url": "https://jiji.com.gh/store/ama-hub"}
+
+    class Blank:
+        def get(self, url, scrolls=2, pace="normal"):
+            return {"ok": True, "status": 200, "html": "<html><a href='/a'>x</a></html>", "text": "Welcome " * 10, "check": ""}
+    out = marketplace.collect(Blank(), ["jiji"], ["wholesale"], pace="test")
+    assert any("no adverts were recognised" in n and "Welcome" in n for n in out["notes"])
+
+
+def test_relay_opens_adverts_with_long_addresses_by_clicking_them():
+    from src import marketplace
+    long_href = "/accra-metropolitan/building-materials/" + "a" * 60 + ".html"
+    search = 'PAGE: s\nURL: https://jiji.com.gh/search\nTEXT:\n' + "Cement GH₵ 95 " * 30 + f'\n\nELEMENTS (use the number with click or type):\n[7] link "Cement 50kg GH₵ 95" -> {long_href}'
+    advert = 'PAGE: a\nURL: https://jiji.com.gh/advert-final\nTEXT:\n' + "Cement " * 60 + '\n\nELEMENTS (use the number with click or type):\n[3] link "Kofi Building Supplies" -> /shop/kofi-building'
+    seller = 'PAGE: k\nURL: u\nTEXT:\n' + "On Jiji for 4 years. 63 ads. " * 10 + '\n\nELEMENTS (use the number with click or type):'
+    jobs = []
+
+    class FakeRelay:
+        name = "cogni server"
+
+        def session(self):
+            import contextlib
+            return contextlib.nullcontext()
+
+        def _job(self, args, summary="", visible=None):
+            jobs.append(args)
+            if args["action"] == "click":
+                return {"result": advert}
+            return {"result": search}
+
+        def browse(self, url, scrolls=0, wait=None):
+            return [seller if "shop/kofi" in url else search]
+    batch = marketplace.collect(marketplace.RelayReader(FakeRelay(), lambda *a: None, lambda: False), ["jiji"], ["wholesale"], pace="test")
+    assert [r["name"] for r in batch["rows"]] == ["Kofi Building Supplies"] and {"action": "click", "element": 7} in jobs

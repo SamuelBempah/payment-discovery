@@ -32,6 +32,7 @@ COUNT = re.compile(r"(\d[\d,]*)\s*(?:\+)?\s*(?:active\s+)?(?:ads?|adverts?|listi
 PRICE = re.compile(r"(?:GH\s?[₵C¢S]|₵|GHS|GHC|cedis?)\s?([\d][\d,]*(?:\.\d+)?)", re.I)
 CHECK_PAGE = re.compile(r"just a moment|verify you are human|checking your browser|attention required|access denied|are you a robot|captcha|security check|"
                         r"unusual traffic|too many requests|press (?:and|&) hold", re.I)
+GENERIC_SELLER = r"/(?:seller|sellers|shop|shops|store|stores|profile|user|member|vendor|merchant|sp-)[-/][^?#]+"
 PACES = {"careful": (3.5, 6.5), "normal": (1.8, 3.6), "fast": (0.8, 1.8)}
 EXTRA_SOCIAL = re.compile(r"(facebook|instagram|twitter|x\.com|tiktok|youtube|t\.me|wa\.me|whatsapp|linkedin|snapchat)", re.I)
 
@@ -90,18 +91,36 @@ def parse_results(html, base_url, listing_re):
     soup = BeautifulSoup(html or "", "lxml")
     out, seen = [], set()
     pattern = re.compile(listing_re, re.I) if listing_re else None
+    host = urlparse(base_url).netloc.lower().removeprefix("www.")
+    for strict in ((True, False) if pattern else (False,)):
+        if out:
+            break
+        out = _cards(soup, base_url, pattern if strict else None, host, seen)
+    return out
+
+
+def _cards(soup, base_url, pattern, host, seen):
+    """Adverts on a page. With a pattern, links that match it. Without one (the pattern found nothing, or the layout changed), any link on the
+    same site whose card shows a price: that is what an advert looks like on every marketplace."""
+    out = []
     for anchor in soup.find_all("a", href=True):
         url = urljoin(base_url, anchor["href"]).split("#")[0]
         if url in seen or (pattern and not pattern.search(url)):
             continue
+        if not pattern and (urlparse(url).netloc.lower().removeprefix("www.") != host or urlparse(url).path.strip("/") == ""):
+            continue
         seen.add(url)
         holder = anchor
-        for _ in range(3):  # the card's text is a few levels up from its link
-            if holder.parent is not None and len(holder.parent.get_text(" ", strip=True)) < 400:
-                holder = holder.parent
+        for _ in range(4):  # the card's text is a few levels up from its link
+            parent = holder.parent
+            if parent is not None and len(parent.get_text(" ", strip=True)) < 400 and (pattern or len(parent.find_all("a", href=True)) <= 1):
+                holder = parent
         card = " ".join(holder.get_text(" ", strip=True).split())
         image = anchor.find("img")
         title = " ".join(anchor.get_text(" ", strip=True).split()) or (image.get("alt", "") if image else "")
+        if not pattern and price_of(card) is None:
+            seen.discard(url)
+            continue
         out.append({"url": url, "title": title[:140] or card[:100], "price": price_of(card), "text": card[:300]})
     return out
 
@@ -129,13 +148,12 @@ def seller_from_jsonld(html):
 
 def parse_listing_page(html, text, url, seller_re, host):
     """From one advert's page: who is selling it. {name, url} or {}."""
-    pattern = re.compile(seller_re, re.I) if seller_re else None
     soup = BeautifulSoup(html or "", "lxml")
-    if pattern:
+    for pattern in [re.compile(x, re.I) for x in (seller_re, GENERIC_SELLER) if x]:
         for anchor in soup.find_all("a", href=True):
             target = urljoin(url, anchor["href"]).split("#")[0]
             name = clean_name(anchor.get_text(" ", strip=True))
-            if pattern.search(target) and 2 < len(name) <= 80:
+            if pattern.search(target) and 2 < len(name) <= 80 and urlparse(target).netloc.lower().removeprefix("www.") == urlparse(url).netloc.lower().removeprefix("www."):
                 return {"name": name, "url": target}
     for item in seller_from_jsonld(html):
         if item["name"] and not item["name"].lower().startswith(host.split(".")[0]):
@@ -473,7 +491,14 @@ def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=
             if not got:
                 break
             found = parse_results(got["html"], url, spec.get("listing"))
+            if not found and page == 1:
+                links = re.findall(r'href="([^"]+)"', got["html"])
+                notes.append(f"{spec.get('name', platform)}: the search page for '{query}' opened ({len(got['text'])} characters, {len(links)} links) but no adverts were recognised in it. "
+                             f"Page starts: {' '.join(got['text'].split())[:140]!r}. Some links: {', '.join(links[:4])}" + (f". {got['long']} links were too long for the remote computer to report." if got.get("long") else ""))
             adverts += [a for a in found if a["url"] not in {x["url"] for x in adverts}]
+            if got.get("long_links") and len(found) < listings_per_search:  # long addresses the remote agent cannot report: open them by clicking
+                adverts += [{"url": f"click:{url}#{e['n']}", "title": e["label"][:140], "price": price_of(e["label"]), "text": e["label"]} for e in got["long_links"]
+                            if re.search(r"\d", e["label"]) or len(e["label"]) > 12][:listings_per_search]
             nap()
             if not found:
                 break
@@ -484,7 +509,15 @@ def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=
             known = next((k for k, v in sellers.items() if advert["url"] in [s["url"] for s in v["samples"]]), None)
             if known:
                 continue
-            got = fetch(platform, advert["url"], 0)
+            if advert["url"].startswith("click:") and hasattr(reader, "open_element"):
+                search_url, number = advert["url"][6:].rsplit("#", 1)
+                got = reader.open_element(search_url, int(number))
+                if not got.get("ok"):
+                    notes.append(got.get("error", "An advert could not be opened."))
+                    continue
+                advert = dict(advert, url=got.get("url") or advert["url"])
+            else:
+                got = fetch(platform, advert["url"], 0)
             if not got:
                 continue
             who = parse_listing_page(got["html"], got["text"], advert["url"], spec.get("seller"), spec.get("host", ""))
@@ -609,10 +642,29 @@ class RelayReader:
             return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name} did not open the page: {str(error)[:140]}"}
         if checked(outputs):
             return {"ok": False, "status": 403, "html": "", "text": "", "check": "not cleared"}
+        elements = [(int(m.group(1)), m.group(2), m.group(3)) for o in outputs for line in str(o).splitlines()
+                    for m in [re.match(r'^\[(\d+)\]\s+link\s+"(.*?)"\s+->\s+(\S+)\s*$', line.strip())] if m]
+        long_links = [e for e in elements if len(e[2]) >= 80]
         pages = [remote.page_from_read(o, url) for o in outputs]
         html = "<html><body>" + "".join(p[1].split("<body>", 1)[-1].rsplit("</body>", 1)[0] for p in pages) + "</body></html>"
         text = "\n".join(dict.fromkeys(line for o in outputs for line in remote.body_text(o).splitlines()))
         if not text.strip():
             return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name} opened the page but it came back empty (it may need a check completed on that computer's screen)"}
         self.say(f"{self.name} read {len(text)} characters and {html.count('<a ')} links", None, None, None)
-        return {"ok": True, "status": 200, "html": html, "text": text, "check": ""}
+        return {"ok": True, "status": 200, "html": html, "text": text, "check": "", "long": len(long_links),
+                "long_links": [{"n": n, "label": label} for n, label, _ in long_links]}
+
+    def open_element(self, search_url, number):
+        """Open the page behind link number `number` of a search page by clicking it, for addresses too long for the agent to report."""
+        from . import remote
+        try:
+            with self.relay.session():
+                self.relay._job({"action": "open", "url": search_url}, visible=True)
+                got = self.relay._job({"action": "click", "element": number}, visible=True).get("result", "")
+        except Exception as error:
+            return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name} could not open advert {number}: {str(error)[:100]}"}
+        final, html, _ = remote.page_from_read(got, search_url)
+        text = remote.body_text(got)
+        if not text.strip() or final == search_url:
+            return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name} could not open advert {number}"}
+        return {"ok": True, "status": 200, "html": html, "text": text, "check": "", "url": final}
