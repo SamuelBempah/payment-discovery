@@ -696,7 +696,7 @@ class Api:
                 reader, platforms, queries, pages_per_search=max(1, min(5, int(options.get("pages") or 2))),
                 listings_per_search=max(3, min(40, int(options.get("listings") or 12))), max_sellers=max(5, min(300, int(options.get("max_sellers") or 40))),
                 pace=options.get("pace") or "normal", skip_keys=(self._known_sellers() if options.get("skip_known", True) else set()) | {k for k, v in self.market_notes().items() if v.get("status") == "Not relevant"},
-                previous=self._previous_sellers(), known_elsewhere=self._other_lists(),
+                previous=self._previous_sellers(), known_elsewhere=self._other_lists(), debug_dir=os.path.join(data_dir(), "market-debug"),
                 registry_fn=(lambda n: registry.lookup(n)) if options.get("registry", True) else None, site_fn=site_fn,
                 progress=say, should_stop=self._should_stop, checkpoint=checkpoint, resume=bool(options.get("resume")))
             if not batch["stopped"]:

@@ -30,7 +30,7 @@ VERIFIED = re.compile(r"\b(verified seller|id verified|identity verified|verifie
 OFFICIAL = re.compile(r"\b(official store|jumia mall|brand store|authorised? (?:dealer|distributor|retailer))\b", re.I)
 COUNT = re.compile(r"(\d[\d,]*)\s*(?:\+)?\s*(?:active\s+)?(?:ads?|adverts?|listings?|products?|items|followers? of)\b", re.I)
 PRICE = re.compile(r"(?:GH\s?[₵C¢S]|₵|GHS|GHC|cedis?)\s?([\d][\d,]*(?:\.\d+)?)", re.I)
-CHECK_PAGE = re.compile(r"just a moment|verify you are human|checking your browser|attention required|access denied|are you a robot|captcha|security check|"
+CHECK_PAGE = re.compile(r"just a moment|performing security verification|human verification|verify you are human|checking your browser|attention required|access denied|are you a robot|captcha|security check|"
                         r"unusual traffic|too many requests|press (?:and|&) hold", re.I)
 GENERIC_SELLER = r"/(?:seller|sellers|shop|shops|store|stores|profile|user|member|vendor|merchant|sp-)[-/][^?#]+"
 PACES = {"careful": (3.5, 6.5), "normal": (1.8, 3.6), "fast": (0.8, 1.8)}
@@ -349,8 +349,8 @@ class MarketBrowser:
             status = response.status if response else 0
             core.page.wait_for_timeout(2200)
             text = core.page.inner_text("body", timeout=5000)
-            if status in (401, 403, 429, 451) or CHECK_PAGE.search(text[:1500]):
-                if status in (401, 451) or (status == 403 and not CHECK_PAGE.search(text[:1500])):
+            if status in (401, 403, 405, 429, 451) or CHECK_PAGE.search(text[:1500]):
+                if status in (401, 451) or (status in (403, 405) and not CHECK_PAGE.search(text[:1500]) and len(text) > 200):
                     return {"ok": False, "status": status, "html": "", "text": "", "check": "refused"}
                 if not core.visible:
                     core._open(True)
@@ -427,7 +427,7 @@ def checkpoint_summary(path):
 
 
 def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=12, max_sellers=40, pace="normal", skip_keys=(), registry_fn=None,
-            site_fn=None, progress=None, should_stop=None, checkpoint=None, config=None, resume=False, previous=None, known_elsewhere=None):
+            site_fn=None, progress=None, should_stop=None, checkpoint=None, config=None, resume=False, previous=None, known_elsewhere=None, debug_dir=None):
     """The whole pass. reader.get(url, scrolls, pace) returns {"ok","status","html","text","check"}. Returns a batch dict."""
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
@@ -493,6 +493,14 @@ def collect(reader, platforms, queries, pages_per_search=2, listings_per_search=
             found = parse_results(got["html"], url, spec.get("listing"))
             if not found and page == 1:
                 links = re.findall(r'href="([^"]+)"', got["html"])
+                if debug_dir:
+                    try:
+                        os.makedirs(debug_dir, exist_ok=True)
+                        with open(os.path.join(debug_dir, f"{platform}-search.json"), "w", encoding="utf-8") as dump:
+                            json.dump({"url": url, "status": got.get("status"), "text": got["text"][:3000], "links": links[:80]}, dump, indent=1)
+                        notes.append(f"What {spec.get('name', platform)} showed was saved to {os.path.join(debug_dir, platform + '-search.json')} so the link patterns can be fixed.")
+                    except OSError:
+                        pass
                 notes.append(f"{spec.get('name', platform)}: the search page for '{query}' opened ({len(got['text'])} characters, {len(links)} links) but no adverts were recognised in it. "
                              f"Page starts: {' '.join(got['text'].split())[:140]!r}. Some links: {', '.join(links[:4])}" + (f". {got['long']} links were too long for the remote computer to report." if got.get("long") else ""))
             adverts += [a for a in found if a["url"] not in {x["url"] for x in adverts}]

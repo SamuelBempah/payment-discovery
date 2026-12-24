@@ -1538,3 +1538,15 @@ def test_relay_opens_adverts_with_long_addresses_by_clicking_them():
             return [seller if "shop/kofi" in url else search]
     batch = marketplace.collect(marketplace.RelayReader(FakeRelay(), lambda *a: None, lambda: False), ["jiji"], ["wholesale"], pace="test")
     assert [r["name"] for r in batch["rows"]] == ["Kofi Building Supplies"] and {"action": "click", "element": 7} in jobs
+
+
+def test_marketplace_treats_known_bot_check_pages_as_a_check_for_a_person_not_a_listing(tmp_path):
+    from src import marketplace
+    for text in ("Just a moment... Performing security verification", "Human Verification", "Verify you are human"):
+        assert marketplace.CHECK_PAGE.search(text)
+
+    class Blank:
+        def get(self, url, scrolls=2, pace="normal"):
+            return {"ok": True, "status": 200, "html": "<a href='/a'>x</a>", "text": "Welcome " * 10, "check": ""}
+    out = marketplace.collect(Blank(), ["jiji"], ["wholesale"], pace="test", debug_dir=str(tmp_path))
+    assert (tmp_path / "jiji-search.json").exists() and any("saved to" in n for n in out["notes"])
