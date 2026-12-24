@@ -76,6 +76,9 @@ def investigate(company_name, website, progress=None, should_stop=None,
     emit = progress or (lambda event: None)
     stopped = should_stop or (lambda: False)
     options = dict(DEFAULT_OPTIONS, **(options or {}))
+    from .fetcher import REMOTE
+    if REMOTE["relay"]:  # every page read through another computer opens a browser page there: keep a run small
+        max_pages = min(max_pages, 15)
     shown_name = company_name
     company_name = tidy_name(company_name)
 

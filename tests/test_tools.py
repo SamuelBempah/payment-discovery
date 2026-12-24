@@ -1247,3 +1247,33 @@ def test_registrar_general_lookup_needs_a_near_identical_name(monkeypatch):
     result = {"channel": "Online", "domain": "x.com.gh", "commerce": {"currencies": ["GHS"], "address": [], "channels": []}, "methods": [], "channel_certainty": {"level": "Stated"}}
     quiet = compliance.review(result, {"tin": [], "registration": [], "vat": []}, registry=other)
     assert any("Registrar General" in r for r in quiet["reasons"])
+
+
+def test_remote_pages_are_opened_once_and_extra_tabs_are_closed():
+    from src import remote, tiktok
+    opened = []
+
+    def home(action, body, timeout=20):
+        if action == "job_create":
+            opened.append(body["args"]["url"])
+            return {"id": f"j{len(opened)}"}
+        return {"status": "done", "result": "URL: https://a.test/\n\nhello world " * 3}
+    relay = remote.Relay("d1", home=home, sleep=lambda s: None)
+    relay.text("https://a.test/")
+    relay.text("https://a.test/")
+    assert opened == ["https://a.test/"] and relay.opened == 1 and relay._slots._value == 2
+
+    class Ctx:
+        def on(self, event, handler):
+            self.handler = handler
+
+    class P:
+        closed = False
+
+        def close(self):
+            self.closed = True
+    ctx, main, popup = Ctx(), P(), P()
+    tiktok.keep_one_tab(ctx, lambda: main)
+    ctx.handler(popup)
+    ctx.handler(main)
+    assert popup.closed and not main.closed

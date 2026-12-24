@@ -231,6 +231,8 @@ class BrowserReader:
         self.context = _open_context(self.playwright, os.path.join(self.dir, "social-profile"), headless=not visible)
         self.visible = visible
         self.page = self.context.new_page()
+        from .tiktok import keep_one_tab
+        keep_one_tab(self.context, lambda: self.page)
         for other in list(self.context.pages):
             if other is not self.page:
                 try:

@@ -481,7 +481,7 @@ def _shoot(browser, url, timeout, max_height):
             pass
 
 
-MAX_BROWSERS = 3
+MAX_BROWSERS = 2  # each browser is a full set of processes: two is plenty and keeps an ordinary PC responsive
 RENDER_CACHE_SECONDS = 600
 
 
@@ -530,7 +530,7 @@ class _Renderer:
         try:
             while True:
                 try:
-                    job = self.jobs.get(timeout=45)
+                    job = self.jobs.get(timeout=30)
                 except queue.Empty:
                     with self.lock:
                         if self.jobs.empty():

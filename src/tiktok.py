@@ -178,6 +178,20 @@ def _open_context(playwright, profile_dir, headless=True):
     raise last
 
 
+def keep_one_tab(context, main):
+    """Pop-ups and links that open in a new tab are closed straight away, so only the one tab TillScout uses ever exists."""
+    def on_page(new):
+        if new is not main():
+            try:
+                new.close()
+            except Exception:
+                pass
+    try:
+        context.on("page", on_page)
+    except Exception:
+        pass
+
+
 def goto_with_retry(page, url, tries=3, timeout=45000):
     """Open a page. A freshly started browser often redirects its first tab, which interrupts the first navigation,
     and a name lookup can fail once on a busy network, so try again a couple of times before giving up."""
@@ -377,6 +391,7 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                     except Exception:
                         pass
             holder["page"] = page_
+            keep_one_tab(holder["context"], lambda: holder["page"])
             return page_
 
         def show_window_for_person(url):

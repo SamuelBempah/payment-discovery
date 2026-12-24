@@ -113,7 +113,7 @@ class Relay:
     page-by-page fetch can be queued by many threads, while a multi-step visit (type into a form, scroll a feed) takes the
     computer to itself with session()."""
 
-    def __init__(self, device_id, name="", home=None, sleep=time.sleep, now=time.time, timeout=70, poll=0.7, slots=6):
+    def __init__(self, device_id, name="", home=None, sleep=time.sleep, now=time.time, timeout=70, poll=0.7, slots=2):
         self.device_id, self.name = device_id, name
         self.home, self.sleep, self.now, self.timeout, self.poll = home or _home, sleep, now, timeout, poll
         self._slots = threading.Semaphore(slots)
@@ -121,6 +121,9 @@ class Relay:
         self._active, self._exclusive = 0, False
         self._create = threading.Lock()
         self.fetched = 0
+        self.opened = 0       # browser pages opened on the computer this run
+        self.cache = {}       # a page opened once is not opened again for 15 minutes
+        self.cache_lock = threading.Lock()
         self.last_error = ""
         self.poll_wait = 4
 
@@ -212,7 +215,29 @@ class Relay:
         return Session()
 
     # ---- what callers use ------------------------------------------------
+    def _cached(self, key):
+        with self.cache_lock:
+            hit = self.cache.get(key)
+        if hit and self.now() - hit[0] < 900:
+            return hit[1]
+        return None
+
+    def _remember(self, key, value):
+        with self.cache_lock:
+            if len(self.cache) > 300:
+                self.cache.clear()
+            self.cache[key] = (self.now(), value)
+
     def fetch(self, url):
+        cached = self._cached(("fetch", url))
+        if cached is not None:
+            return cached
+        got = self._fetch(url)
+        if got.get("ok"):
+            self._remember(("fetch", url), got)
+        return got
+
+    def _fetch(self, url):
         with Relay._Shared(self):
             try:
                 job = self._job({"action": "open", "url": url})
@@ -220,14 +245,21 @@ class Relay:
                 return {"ok": False, "url": url, "html": "", "error": f"Remote computer: {str(error)[:140]}", "via": self.name}
             final, html, challenge = page_from_read(job.get("result", ""), url)
             self.fetched += 1
+            self.opened += 1
             return {"ok": True, "url": final, "html": html, "error": "", "via": self.name or "remote computer", "challenge": challenge}
 
     def text(self, url):
         """The visible text of a page (a JSON address shows its JSON). Raises RuntimeError when it cannot be opened."""
+        cached = self._cached(("text", url))
+        if cached is not None:
+            return cached
         with Relay._Shared(self):
             job = self._job({"action": "open", "url": url})
             self.fetched += 1
-            return body_text(job.get("result", ""))
+            self.opened += 1
+            text = body_text(job.get("result", ""))
+        self._remember(("text", url), text)
+        return text
 
     def screenshot(self, url):
         """JPEG bytes of a page's first screen. The open and the screenshot are queued side by side so nothing falls between them."""

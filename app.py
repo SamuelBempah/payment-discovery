@@ -277,7 +277,7 @@ class Api:
             wider = (lambda prof, crawled, company, domain: network.trace(  # noqa: E731
                 prof, crawled, company, domain, progress=progress, should_stop=stop)) if deep else None
             try:
-                return profile.run(website, name, pages, max_pages=settings["crawl_pages"], use_browser=settings["use_browser"],
+                return profile.run(website, name, pages, max_pages=(min(settings["crawl_pages"], 25) if fetcher.REMOTE["relay"] else settings["crawl_pages"]), use_browser=settings["use_browser"],
                                    progress=progress, should_stop=stop, payments=payments,
                                    registry_fn=lambda n: registry.lookup(n, progress=progress),
                                    max_seconds=settings["crawl_minutes"] * 60, network_fn=wider)
@@ -347,7 +347,7 @@ class Api:
             checkpoint = bulk.BulkCheckpoint(os.path.join(data_dir(), "bulk-checkpoint.json"), bulk.list_key(sites + unresolved))
             prefilled = checkpoint.load() if options.get("resume", True) else {}
             batch = bulk.run_bulk(
-                sites, {"payments": bool(options.get("payments")), "crawl_workers": 3, "wayback": True, "use_browser": settings["use_browser"],
+                sites, {"payments": bool(options.get("payments")), "crawl_workers": 1 if fetcher.REMOTE["relay"] else 3, "wayback": True, "use_browser": settings["use_browser"],
                         "profiler": None, "title": str(options.get("title") or "Website list")[:80]},
                 progress=lambda event: self._push("onBulk", event), should_stop=self._should_stop,
                 investigate=investigate, prefilled=prefilled, checkpoint=checkpoint)
@@ -426,7 +426,7 @@ class Api:
         investigate = self._bulk_investigator(settings, stop)
 
         def profile_fn(url, name, payments, pages_out):
-            return profile.run(url, name, [], max_pages=settings["crawl_pages"], use_browser=settings["use_browser"], should_stop=stop,
+            return profile.run(url, name, [], max_pages=(min(settings["crawl_pages"], 25) if fetcher.REMOTE["relay"] else settings["crawl_pages"]), use_browser=settings["use_browser"], should_stop=stop,
                                payments=payments, registry_fn=None, max_seconds=settings["crawl_minutes"] * 60, pages_out=pages_out,
                                network_fn=(lambda prof, crawled, company, domain: network.trace(prof, crawled, company, domain, should_stop=stop)) if settings.get("deep_trace", True) else None)
 
