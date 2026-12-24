@@ -113,8 +113,8 @@ class Relay:
     page-by-page fetch can be queued by many threads, while a multi-step visit (type into a form, scroll a feed) takes the
     computer to itself with session()."""
 
-    def __init__(self, device_id, name="", home=None, sleep=time.sleep, now=time.time, timeout=70, poll=0.7, slots=2):
-        self.device_id, self.name = device_id, name
+    def __init__(self, device_id, name="", home=None, sleep=time.sleep, now=time.time, timeout=70, poll=0.7, slots=2, visible=False):
+        self.device_id, self.name, self.visible = device_id, name, visible
         self.home, self.sleep, self.now, self.timeout, self.poll = home or _home, sleep, now, timeout, poll
         self._slots = threading.Semaphore(slots)
         self._cond = threading.Condition()
@@ -145,8 +145,10 @@ class Relay:
         return not self.last_error
 
     # ---- jobs -----------------------------------------------------------
-    def _make(self, args, summary="TillScout: read a public page"):
-        args = dict(args, visible=True)  # a real browser window opens on that computer (the agent's default is a hidden one)
+    def _make(self, args, summary="TillScout: read a public page", visible=None):
+        # Plain page reading uses the agent's own hidden browser, so nothing opens in the person's everyday browser. A visible window is
+        # used only where a person must act (TikTok login or checks), or when the "show pages" setting is on.
+        args = dict(args, visible=self.visible if visible is None else visible)
         created = self.home("job_create", {"deviceId": self.device_id, "type": "browser", "args": args, "summary": summary})
         if not created.get("id"):
             raise RuntimeError("The job was not created.")
@@ -172,9 +174,9 @@ class Relay:
                 raise RuntimeError("timed out")
             self.sleep(self.poll)
 
-    def _job(self, args, summary="TillScout: read a public page"):
+    def _job(self, args, summary="TillScout: read a public page", visible=None):
         with self._create:
-            job_id = self._make(args, summary)
+            job_id = self._make(args, summary, visible)
         return self._wait(job_id)
 
     class _Shared:
@@ -278,11 +280,11 @@ class Relay:
     def page(self, url=None):
         """The raw browser read of `url` (opened first), or of whatever is showing when url is None."""
         with Relay._Shared(self):
-            return self._job({"action": "open", "url": url} if url else {"action": "read"}).get("result", "")
+            return self._job({"action": "open", "url": url} if url else {"action": "read"}, visible=True).get("result", "")
 
     def read(self):
         """The page now showing in the computer's browser, without opening anything."""
-        return self._job({"action": "read"}, "TillScout: look at the open page").get("result", "")
+        return self._job({"action": "read"}, "TillScout: look at the open page", visible=True).get("result", "")
 
     def browse(self, url, scrolls=0, wait=None):
         """Open a page, scroll `scrolls` times, and return every `read` result (feeds and results lists load as you scroll).
@@ -290,7 +292,7 @@ class Relay:
         wait={"needed": f(outputs)->bool, "ready": f(outputs)->bool, "minutes": 5, "notify": f(), "stopped": f()->bool}: when the page
         needs a person (a login or check), keep the page open and look at it every few seconds until `ready` is true, so they can sign in."""
         with self.session():
-            outputs = [self._job({"action": "open", "url": url}).get("result", "")]
+            outputs = [self._job({"action": "open", "url": url}, visible=True).get("result", "")]
             for _ in range(wait.get("settle", 0) if wait else 0):  # the login pop-up often appears a few seconds after the page loads
                 if wait["ready"](outputs) or wait["needed"](outputs):
                     break
@@ -313,7 +315,7 @@ class Relay:
                         outputs = [latest]
                         break
             for _ in range(scrolls):
-                outputs.append(self._job({"action": "scroll", "direction": "down"}).get("result", ""))
+                outputs.append(self._job({"action": "scroll", "direction": "down"}, visible=True).get("result", ""))
             return outputs
 
     def form_search(self, url, query):

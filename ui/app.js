@@ -586,6 +586,7 @@ async function loadSettings() {
   $("#set-workers").value = settings.crawl_workers || 8;
   $("#set-workers-val").textContent = settings.crawl_workers || 8;
   $("#set-remote-mode").value = (settings.remote_mode === "off" ? "off" : "always");
+  $("#set-remote-visible").checked = !!settings.remote_visible;
   refreshDevices(settings.remote_device);
   $("#set-crawl-pages").value = settings.crawl_pages || 120;
   $("#set-crawl-pages-val").textContent = settings.crawl_pages || 120;
@@ -620,6 +621,7 @@ function queueSave() {
       deep_trace: $("#set-deep-trace").checked,
       crawl_workers: Number($("#set-workers").value),
       remote_mode: $("#set-remote-mode").value,
+      remote_visible: $("#set-remote-visible").checked,
       remote_device: $("#set-remote-device").value,
       remote_name: $("#set-remote-device").selectedOptions[0] ? $("#set-remote-device").selectedOptions[0].dataset.name || "" : "",
       crawl_pages: Number($("#set-crawl-pages").value),
@@ -810,6 +812,7 @@ function wire() {
   $("#set-deep-trace").addEventListener("change", queueSave);
   $("#set-workers").addEventListener("input", queueSave);
   $("#set-remote-mode").addEventListener("change", queueSave);
+  $("#set-remote-visible").addEventListener("change", queueSave);
   $("#set-remote-device").addEventListener("change", queueSave);
   $("#set-remote-refresh").addEventListener("click", () => refreshDevices($("#set-remote-device").value));
   $("#set-remote-test").addEventListener("click", async (e) => {

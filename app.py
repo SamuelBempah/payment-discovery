@@ -98,7 +98,7 @@ class Api:
                     elif not chosen["gui"]:
                         self._remote_problem = f"{chosen['name'] or 'The chosen computer'} runs the Dwenlite agent without screen permission. Start it with --allow-gui so it can open a browser."
                     else:
-                        relay = remote.Relay(chosen["id"], chosen["name"])
+                        relay = remote.Relay(chosen["id"], chosen["name"], visible=bool(settings.get("remote_visible")))
                 except Exception as error:
                     self._remote_problem = "Could not list your Dwenlite computers: " + str(error)[:100]
         # a computer you chose is used for everything: its browser opens every page, search, picture and TikTok look-up
@@ -383,9 +383,9 @@ class Api:
         """Every site in a list is read exactly as a single check is: same depth, pages, browser, delays and reading options."""
         options = self.reading_options(settings)
         pages = self.depth_pages(settings)
-        return lambda name, url: bulk.summarise_payments(engine.investigate(
+        return lambda name, url: engine.investigate(  # run_bulk summarises the result itself
             name, url, should_stop=stop or self._should_stop, max_pages=pages, use_browser=settings["use_browser"],
-            delay=settings["page_delay"], options=options))
+            delay=settings["page_delay"], options=options)
 
     def _run_bulk(self, sites, options, channel="Bulk", kind="bulk", facts=True):
         settings = self._settings()

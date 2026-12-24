@@ -603,7 +603,7 @@ def test_tiktok_remote_parsing():
     assert tiktok._count("1.2K") == 1200 and tiktok._count("3M") == 3_000_000 and tiktok._count("x") == 0
 
 
-def test_relay_jobs_open_a_visible_browser_window():
+def test_relay_jobs_read_in_the_background_and_show_a_window_only_when_asked():
     from src import remote
     sent = []
 
@@ -612,7 +612,9 @@ def test_relay_jobs_open_a_visible_browser_window():
         return {"id": "j1"}
     relay = remote.Relay("d1", "cogni server", home=home)
     relay._make({"action": "open", "url": "https://example.test"})
-    assert sent[0][1]["args"]["visible"] is True
+    relay._make({"action": "open", "url": "https://example.test"}, visible=True)
+    assert [s[1]["args"]["visible"] for s in sent] == [False, True]
+    assert remote.Relay("d1", visible=True)._make.__func__ is not None
 
 
 def test_browse_waits_for_a_person_to_log_in():
@@ -1339,3 +1341,19 @@ def test_a_site_checked_this_week_is_offered_from_history(monkeypatch):
     assert api.recent_run("https://kofi.com.gh/shop")["id"] == 5 and api.recent_run("https://other.com") is None
     monkeypatch.setattr(app.storage, "list_runs", lambda: [{"id": 4, "company": "Kofi", "website": "https://kofi.com.gh/", "created": "2020-01-01T00:00:00+00:00"}])
     assert api.recent_run("https://kofi.com.gh/") is None
+
+
+def test_app_bulk_investigator_feeds_run_bulk_without_double_summarising(monkeypatch):
+    import importlib
+    from src import bulk, engine
+    app = importlib.import_module("app")
+    raw = {"channel": "Online", "channel_certainty": {"level": "Confirmed"}, "methods": [{"term": "Visa", "certainty": "Confirmed"}], "providers": []}
+    monkeypatch.setattr(engine, "investigate", lambda *a, **k: raw)
+    api = app.Api.__new__(app.Api)
+    api._should_stop = lambda: False
+    api.reading_options = lambda settings: {}
+    api.depth_pages = lambda settings: 5
+    inv = api._bulk_investigator({"use_browser": False, "page_delay": 0})
+    sites = [{"name": "A", "input": "a.test", "domain": "a.test", "rows": 1}]
+    batch = bulk.run_bulk(sites, {"payments": True, "facts": False, "kind": "payments"}, investigate=inv)
+    assert not batch["rows"][0].get("payments_error") and batch["rows"][0]["payments"]["methods"] == ["Visa"]

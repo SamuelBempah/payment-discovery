@@ -298,7 +298,10 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
         if options.get("facts", True):
             info = lookup(site["input"] or site["domain"], progress=None, wayback=options.get("wayback", True), use_browser=options.get("use_browser", True))
         else:  # payment crawl only: no registrar, DNS or certificate look-ups
-            info = {"domain": site["domain"], "resolves": True, "flags": []}
+            given = (site.get("input") or "").strip()
+            info = {"domain": site["domain"], "resolves": True, "flags": [], "final_url": given if given.startswith("http") else ("https://" + given if given and "/" in given or "." in given else "")}
+            if not info["final_url"]:
+                info.pop("final_url")
         row = {"name": site["name"], "input": site["input"], "domain": site["domain"], "info": info,
                "payments": None, "profile": None}
         if site.get("resolution"):

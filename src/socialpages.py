@@ -182,6 +182,10 @@ def read_public(url, fetch):
     """The page as anyone sees it, no login. Returns the parsed dict with 'status' and 'via'."""
     item = classify(url) or {"platform": "", "handle": ""}
     target = url
+    from . import fetcher
+    if fetcher.REMOTE["relay"] and item["platform"] in ("Facebook", "Instagram", "X", "LinkedIn", "TikTok"):
+        # these sites need a login; reading them through another computer would only open tabs there, so they are left for a later check on this PC
+        return {"url": url, **item, "status": "login", "via": "not read", "error": "Not read through the remote computer (it needs a login)."}
     if item["platform"] == "Telegram" and "/s/" not in url:
         target = f"https://t.me/s/{item['handle']}"  # the public preview of a channel lists its posts
     try:
