@@ -1437,3 +1437,13 @@ def test_marketplace_batch_exports_with_its_own_columns(tmp_path):
     export.export_batch(batch, path, "csv")
     text = open(path, encoding="utf-8-sig").read()
     assert "Lead priority" in text and "Kofi Building Supplies" in text and "No close match" in text
+
+
+def test_register_keeps_the_real_reason_when_the_remote_fallback_also_fails(monkeypatch):
+    from src import fetcher, registry
+    monkeypatch.setattr(registry, "search_rgd", lambda n: {"rows": [], "queries": [], "error": "Could not use the Registrar General's search: Timeout", "needs_person": False, "total": 0})
+    monkeypatch.setattr(registry, "search_portal", lambda url, name: {"error": "No search box was found on this page.", "needs_person": False})
+    monkeypatch.setitem(fetcher.REMOTE, "relay", object())
+    monkeypatch.setitem(fetcher.REMOTE, "mode", "always")
+    out = registry.lookup("X Co")
+    assert out["error"].startswith("Could not use the Registrar General's search: Timeout")

@@ -195,15 +195,15 @@ class _RgdWorker:
         from .fetcher import launch_browser
         browser = launch_browser(playwright)
         page = browser.new_page(viewport={"width": 1280, "height": 900})
-        page.goto(RGD_URL, timeout=40000, wait_until="load")
-        page.wait_for_selector("#bizName", timeout=15000)
+        page.goto(RGD_URL, timeout=45000, wait_until="domcontentloaded")  # not "load": a slow font or tracker must not stop the search
+        page.wait_for_selector("#bizName", state="attached", timeout=30000)
         return browser, page
 
     def _once(self, page, name, kind):
         page.fill("#bizName", name)
-        page.check("#" + kind)
+        page.evaluate("""(id) => { const r = document.getElementById(id); if (r) { r.checked = true; r.dispatchEvent(new Event('change', {bubbles: true})); } }""", kind)  # works whether or not the radio is styled
         with page.expect_response(lambda r: "search-for-name" in r.url, timeout=30000) as info:
-            page.click("#saveRequest")
+            page.evaluate("document.getElementById('saveRequest').click()")
         response = info.value
         body = response.text()
         if response.status != 200:
@@ -305,6 +305,7 @@ def lookup(name, see=None, progress=None, portal=None, searcher=None):
     out = {"registry": config.get("name", ""), "searched": [], "matches": [], "best": None, "needs_person": False,
            "note": "", "web_hits": [], "error": "", "search_url": (config.get("search_pages") or [""])[0]}
     emit("Searching the Registrar General's register")
+    direct_error = ""
     if config.get("portal") == "rgd" and not injected:
         out["search_url"] = config.get("portal_url") or RGD_URL
         direct = search_rgd(name)
@@ -314,6 +315,7 @@ def lookup(name, see=None, progress=None, portal=None, searcher=None):
                            "directors": [], "similarity": m["similarity"]} for m in direct["rows"]]
         out["note"] = "No entry in the register has a name close to this one." if not out["matches"] and not direct["error"] and not direct["needs_person"] else ""
         if direct["error"] and not direct["needs_person"]:
+            direct_error = direct["error"]
             from . import fetcher
             if not (fetcher.REMOTE["relay"] and fetcher.REMOTE["mode"] in ("auto", "always")):
                 config = dict(config, search_pages=[])
@@ -350,6 +352,8 @@ def lookup(name, see=None, progress=None, portal=None, searcher=None):
         out["web_hits"] = searcher(name, config.get("web_search_sites", []))
     except Exception:
         pass
+    if direct_error and not out["matches"] and out["error"]:
+        out["error"] = direct_error + (f" (Trying through the remote computer failed too: {out['error']})" if out["error"] != direct_error else "")
     direct_used = config.get("portal") == "rgd" and not injected and any(s.get("queries") for s in out["searched"])
     good = [m for m in out["matches"] if m["similarity"] >= (0.8 if direct_used else 0.6)]  # the register shows names only, so a match must be a near-identical name
     out["best"] = good[0] if good else None

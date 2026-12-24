@@ -826,6 +826,10 @@ function wire() {
   $("#set-crawl-pages").addEventListener("input", queueSave);
   $("#set-crawl-min").addEventListener("input", queueSave);
   $("#set-registry").addEventListener("click", () => api().open_registry_config());
+  $("#set-registry-test").addEventListener("click", async (e) => {
+    const out = await withBusy(e.currentTarget, "Testing…", () => api().registry_test("Melcom"));
+    toast(out.ok ? "The register answered in " + out.seconds + " s: " + out.found + " names for 'Melcom' (" + out.first.join(", ") + ")." : "The register could not be searched: " + out.error);
+  });
   $("#ai-connect").addEventListener("click", (e) => connectAi(e.currentTarget));
   $("#ai-disconnect").addEventListener("click", async () => { await api().account_disconnect(); refreshAi(); });
   refreshAi();

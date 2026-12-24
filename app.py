@@ -793,6 +793,16 @@ class Api:
         self._open_path(user_file)
         return {"ok": True}
 
+    def registry_test(self, name="Melcom"):
+        """A live test of the Registrar General's search from this PC, with the real reason if it fails."""
+        started = time.time()
+        got = registry.search_rgd(str(name or "Melcom"))
+        if got["error"]:
+            return {"ok": False, "error": got["error"]}
+        if got["needs_person"]:
+            return {"ok": False, "error": "The register is showing a security check. Open it in a browser once, then try again."}
+        return {"ok": True, "seconds": round(time.time() - started, 1), "found": got["total"], "first": [m["name"] for m in got["rows"][:3]]}
+
     def open_registry_config(self):
         user_file = os.path.join(data_dir(), "registry.yaml")
         if not os.path.exists(user_file):
