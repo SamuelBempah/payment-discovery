@@ -530,6 +530,7 @@ class RelayReader:
 
     def get(self, url, scrolls=2, pace="normal"):
         from . import remote
+        self.say(f"Opening {url} on {self.name}", None, None, None)
         try:
             checked = lambda outs: any(CHECK_PAGE.search(remote.body_text(o)[:1500]) for o in outs)  # noqa: E731
             outputs = self.relay.browse(url, min(scrolls, 3), wait={
@@ -538,13 +539,13 @@ class RelayReader:
                 "notify": lambda: self.say(f"{urlparse(url).netloc} is showing a check on {self.name}. Complete it in the browser window there (TillScout never does this for you); "
                                            f"it carries on by itself. Waiting up to {self.minutes} minutes.", None, None, True)})
         except Exception as error:
-            return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name}: {str(error)[:120]}"}
-        self.say("Carrying on.", None, None, False)
+            return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name} did not open the page: {str(error)[:140]}"}
         if checked(outputs):
             return {"ok": False, "status": 403, "html": "", "text": "", "check": "not cleared"}
         pages = [remote.page_from_read(o, url) for o in outputs]
         html = "<html><body>" + "".join(p[1].split("<body>", 1)[-1].rsplit("</body>", 1)[0] for p in pages) + "</body></html>"
         text = "\n".join(dict.fromkeys(line for o in outputs for line in remote.body_text(o).splitlines()))
         if not text.strip():
-            return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name} returned an empty page"}
+            return {"ok": False, "status": 0, "html": "", "text": "", "check": "", "error": f"{self.name} opened the page but it came back empty (it may need a check completed on that computer's screen)"}
+        self.say(f"{self.name} read {len(text)} characters and {html.count('<a ')} links", None, None, None)
         return {"ok": True, "status": 200, "html": html, "text": text, "check": ""}

@@ -106,7 +106,14 @@ window.Market = (() => {
   function progress(event) {
     if (event.login !== undefined) $("#mk-login").hidden = !event.login;
     if (event.percent != null) $("#mk-bar").style.transform = "scaleX(" + Math.max(0.02, event.percent / 100) + ")";
-    if (event.message) $("#mk-note").textContent = event.message;
+    if (event.message) {
+      $("#mk-note").textContent = event.message;
+      if (/Opening |read \d+ characters|Could not|did not|refused|check/i.test(event.message)) {  // a running log of what each computer was asked to do
+        const live = $("#mk-live");
+        live.prepend(h("div", { class: "live-row" }, h("span", { class: "mono", text: "·" }), h("span", { class: "muted", text: event.message })));
+        while (live.children.length > 60) live.lastChild.remove();
+      }
+    }
     if (event.row) {
       const live = $("#mk-live");
       live.prepend(h("div", { class: "live-row" }, h("span", { class: "mono", text: (event.row.lead || {}).priority || "" }), h("span", { class: "muted", text: event.row.name + " · " + event.row.platform_name })));

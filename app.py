@@ -627,6 +627,11 @@ class Api:
             relay = fetcher.REMOTE["relay"]
             if relay:
                 note(f"Opening the marketplaces in the browser on {relay.name or 'the chosen computer'}.", 2)
+                try:
+                    if not relay.online():
+                        note(f"{relay.name or 'The chosen computer'} did not answer: {relay.last_error or 'it may be offline'}. Check it is online in Dwenlite.", 2)
+                except Exception:
+                    pass
                 reader = marketplace.RelayReader(relay, note, self._should_stop)
             else:
                 if self._remote_problem:
