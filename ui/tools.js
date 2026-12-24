@@ -166,7 +166,7 @@ window.Tools = (() => {
         h("span", { class: "chev", text: "›" })),
       h("div", { class: "site-body" }, flagChips(info.flags), siteFacts(info),
         pay ? h("div", {}, h("div", { class: "sub-h", text: "Payment check" }),
-          h("dl", { class: "facts" }, [fact("Channel", pay.channel), fact("Methods", pay.methods), fact("Providers", pay.providers)].filter(Boolean).flat())) : null,
+          h("dl", { class: "facts" }, [fact("Channel", pay.channel), fact("Methods", pay.methods), fact("Providers", pay.providers), fact("How sure", pay.certainty), pay.checkout_options && pay.checkout_options.length ? fact("Listed on checkout", pay.checkout_options) : null, fact("Platform", pay.platform)].filter(Boolean).flat())) : null,
         pay && pay.review ? h("div", {}, h("div", { class: "sub-h", text: "Review priority: " + pay.review.priority }), pay.review.reasons.map((x) => h("div", { class: "muted", text: "• " + x }))) : null,
         row.payments_error ? h("p", { class: "muted", text: "Payment check: " + row.payments_error }) : null,
         row.business ? h("div", {}, h("div", { class: "sub-h", text: "Business profile" }), businessBody(row.business)) : null,
@@ -185,6 +185,13 @@ window.Tools = (() => {
     else if (!out.cancelled) toast(out.error || "Could not save.");
   }
 
+  function overviewCard(o) {
+    const line = (label, obj) => Object.keys(obj || {}).length ? h("div", {}, h("b", { text: label + ": " }), Object.entries(obj).map(([k, v]) => k + " " + v).join(" · ")) : null;
+    const pairs = (label, list) => (list || []).length ? h("div", {}, h("b", { text: label + ": " }), list.map(([k, v]) => k + " (" + v + ")").join(", ")) : null;
+    return h("div", { class: "card" }, h("h3", { text: "Overview of this list" }), line("Channel", o.channels), line("How sure", o.certainty), line("Review priority", o.priority),
+      pairs("Most common methods", o.methods), pairs("Most common providers", o.providers), pairs("Shop platforms", o.platforms));
+  }
+
   function renderBulkResult(batch) {
     const root = $("#bulk-result");
     const rows = batch.rows || [];
@@ -197,6 +204,7 @@ window.Tools = (() => {
           batch.report ? h("p", { class: "muted", text: [batch.report.unreachable + " not reachable", batch.report.unresolved ? batch.report.unresolved + " websites not found" : "", batch.report.needs_check ? batch.report.needs_check + " guessed websites to check" : "",
             batch.report.reused ? batch.report.reused + " reused from the interrupted run" : "", batch.report.errors ? batch.report.errors + " with errors" : ""].filter(Boolean).join(" · ") }) : null),
         exportButtons(batch.id)),
+      batch.report && batch.report.overview && batch.report.overview.checked ? overviewCard(batch.report.overview) : null,
       (batch.links || []).length ? h("div", { class: "card" }, h("h3", { text: "Sites that appear to share an operator" }),
         batch.links.map((g) => h("div", {}, h("b", { text: g.sites.join(" · ") }), h("div", { class: "muted mono", text: g.shared.map((s) => s.kind + ": " + s.value).join(", ") })))) : null,
       h("div", { class: "card hist" }, rows.slice().sort((a, b) => (((b.payments || {}).review || {}).score || 0) - (((a.payments || {}).review || {}).score || 0)).map(bulkRow)),

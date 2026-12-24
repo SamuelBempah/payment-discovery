@@ -210,8 +210,29 @@ def unresolved_row(entry):
 
 
 def summarise_payments(result):
-    return {"channel": result.get("channel_label") or result.get("channel", ""), "certainty": (result.get("channel_certainty") or {}).get("level", ""), "review": result.get("review"), "tax": result.get("tax"), "identifiers": result.get("identifiers"), "methods": [m["term"] for m in result.get("methods", [])],
-            "providers": [p["provider"] for p in result.get("providers", [])], "status": result.get("status", "")}
+    commerce = result.get("commerce") or {}
+    return {"channel": result.get("channel_label") or result.get("channel", ""), "certainty": (result.get("channel_certainty") or {}).get("level", ""),
+            "certainty_reasons": (result.get("channel_certainty") or {}).get("reasons", []), "next": (result.get("channel_certainty") or {}).get("next", ""),
+            "review": result.get("review"), "tax": result.get("tax"), "identifiers": result.get("identifiers"),
+            "methods": [m["term"] for m in result.get("methods", [])],
+            "method_certainty": {m["term"]: m.get("certainty", "") for m in result.get("methods", [])},
+            "providers": [p["provider"] for p in result.get("providers", [])], "status": result.get("status", ""),
+            "checkout_options": result.get("checkout_options", []), "store_facts": result.get("store_facts", []),
+            "platform": commerce.get("platform", ""), "currencies": commerce.get("currencies", []),
+            "social": [{"platform": s.get("platform"), "url": s.get("url"), "match": s.get("match")} for s in result.get("social", [])],
+            "snapshot": result.get("snapshot") or {}, "coverage": result.get("coverage", {})}
+
+
+def overview(rows):
+    """Counts across a finished list: channels, certainty, review priority, most common methods and providers."""
+    from collections import Counter
+    paid = [r["payments"] for r in rows if r.get("payments")]
+    top = lambda key: Counter(x for p in paid for x in p.get(key, [])).most_common(8)  # noqa: E731
+    return {"checked": len(paid), "channels": dict(Counter(p["channel"].split(" (")[0] or "Undetermined" for p in paid)),
+            "certainty": dict(Counter(p.get("certainty") or "n/a" for p in paid)),
+            "priority": dict(Counter((p.get("review") or {}).get("priority", "n/a") for p in paid)),
+            "methods": top("methods"), "providers": top("providers"),
+            "platforms": Counter(p["platform"] for p in paid if p.get("platform")).most_common(6)}
 
 
 def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, investigate=None, prefilled=None, checkpoint=None):
@@ -337,6 +358,7 @@ def run_bulk(sites, options=None, progress=None, should_stop=None, lookup=None, 
                 s = row["payments"]["review"]["score"]
                 row["payments"]["review"]["priority"] = "High" if s >= 5 else "Medium" if s >= 3 else "Low"
     report["linked_groups"] = len(groups)
+    report["overview"] = overview(done_rows)
     return {"kind": "bulk", "title": options.get("title", "Website list"), "created": datetime.now(timezone.utc).isoformat(), "links": groups,
             "options": {k: options.get(k) for k in ("payments", "business")},
             "count": len(finished), "stopped": stopped(), "rows": finished, "report": report}

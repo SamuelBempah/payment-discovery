@@ -1170,3 +1170,14 @@ def test_tax_facts_identifiers_links_and_review(tmp_path):
     assert compliance.review(result, tax)["priority"] == "Medium"
     saved = compliance.snapshot(b"\x89PNG data", str(tmp_path / "ev"), "a.test", "https://a.test/")
     assert len(saved["sha256"]) == 64 and saved["file"].endswith(".png")
+
+
+def test_bulk_summary_keeps_single_check_detail_and_overview():
+    from src import bulk
+    result = {"channel": "Online", "channel_label": "Online", "channel_certainty": {"level": "Confirmed", "reasons": ["x"], "next": ""},
+              "methods": [{"term": "Visa", "certainty": "Confirmed"}], "providers": [{"provider": "Paystack"}], "status": "ok", "checkout_options": ["Card"],
+              "commerce": {"platform": "WooCommerce", "currencies": ["GHS"]}, "review": {"priority": "High", "score": 6, "reasons": []}, "social": [], "coverage": {"scripts_read": 3}}
+    summary = bulk.summarise_payments(result)
+    assert summary["method_certainty"] == {"Visa": "Confirmed"} and summary["platform"] == "WooCommerce" and summary["checkout_options"] == ["Card"]
+    o = bulk.overview([{"payments": summary}, {"payments": None}])
+    assert o["checked"] == 1 and o["channels"] == {"Online": 1} and o["priority"] == {"High": 1} and o["providers"] == [("Paystack", 1)]

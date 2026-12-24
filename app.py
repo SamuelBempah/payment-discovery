@@ -304,13 +304,20 @@ class Api:
         self._worker.start()
         return {"ok": True}
 
+    def _bulk_investigator(self, settings, stop=None):
+        """Every site in a list is read exactly as a single check is: same depth, pages, browser, delays and reading options."""
+        options = self.reading_options(settings)
+        pages = self.depth_pages(settings)
+        return lambda name, url: bulk.summarise_payments(engine.investigate(
+            name, url, should_stop=stop or self._should_stop, max_pages=pages, use_browser=settings["use_browser"],
+            delay=settings["page_delay"], options=options))
+
     def _run_bulk(self, sites, options):
         settings = self._settings()
 
         investigate = None
         if options.get("payments"):
-            investigate = lambda name, url: engine.investigate(  # noqa: E731
-                name, url, should_stop=self._should_stop, max_pages=min(settings["max_pages"], 10), use_browser=False)
+            investigate = self._bulk_investigator(settings)
         try:
             names = [s for s in sites if not s["domain"]]
             sites = [s for s in sites if s["domain"]]
@@ -397,8 +404,7 @@ class Api:
             parts = urlparse(found[0]["url"])
             return f"{parts.scheme}://{parts.netloc}/" if parts.netloc else found[0]["url"]
 
-        def investigate(name, url):
-            return bulk.summarise_payments(engine.investigate(name, url, should_stop=stop, max_pages=min(settings["max_pages"], 10), use_browser=False))
+        investigate = self._bulk_investigator(settings, stop)
 
         def profile_fn(url, name, payments, pages_out):
             return profile.run(url, name, [], max_pages=settings["crawl_pages"], use_browser=settings["use_browser"], should_stop=stop,
