@@ -79,6 +79,20 @@ def build(result, path, evidence_note=True):
         doc.add_picture(snap["file"], width=Inches(6))
         doc.add_paragraph(f"Taken {snap.get('taken', '')} from {snap.get('url', '')}\nSHA-256: {snap.get('sha256', '')}")
 
+    register = result.get("registry")
+    if register:
+        doc.add_heading("6a. Registrar General's register", 1)
+        best = register.get("best") or {}
+        if register.get("error"):
+            doc.add_paragraph("The register could not be searched: " + register["error"])
+        elif best:
+            doc.add_paragraph(f"Name found: {best['name']} ({best.get('type') or 'type not shown'}).")
+        else:
+            doc.add_paragraph("No entry with a near-identical name was found.")
+        if register.get("matches"):
+            _table(doc, ["Name in the register", "Business type", "Name similarity"], [[m["name"], m.get("type", ""), m.get("similarity", "")] for m in register["matches"][:10]])
+        doc.add_paragraph("The register's name search shows only the name and the business type. A name match shows that the name is registered; it does not show who owns it. Searched at " + (register.get("search_url") or "") + ".")
+
     ids = result.get("identifiers") or {}
     if ids:
         doc.add_heading("7. Identifiers that can tie this site to others", 1)

@@ -405,6 +405,17 @@ function renderResult(result) {
             Object.entries(result.identifiers).map(([k, v]) => h("div", { class: "mono muted", text: k + ": " + v.join(", ") }))) : null,
       result.snapshot && result.snapshot.file ? h("div", { class: "muted mono", text: "Checkout picture saved: " + result.snapshot.file + " · SHA-256 " + result.snapshot.sha256.slice(0, 16) + "… · " + result.snapshot.taken }) : null));
   }
+  if (result.registry) {
+    const g = result.registry, best = g.best;
+    root.append(h("div", { class: "card" },
+      h("h3", {}, "Registrar General's register ", h("span", { class: "ai-tag mono", text: g.error ? "NOT SEARCHED" : best ? "NAME FOUND" : "NO CLOSE MATCH" })),
+      g.error ? h("p", { class: "muted", text: g.error }) : null,
+      best ? h("div", {}, h("b", { text: best.name }), h("span", { class: "muted", text: "  " + (best.type || "") })) : null,
+      !best && !g.error ? h("p", { class: "muted", text: "No entry with a near-identical name. The business may be registered under another name, or abroad." }) : null,
+      (g.matches || []).filter((m) => !best || m.name !== best.name).slice(0, 6).map((m) => h("div", { class: "muted", text: "Similar: " + m.name + " (" + (m.type || "") + ")" })),
+      h("p", { class: "muted", text: "The register shows names and business types only, so a match proves the name is registered, not who is behind it." }),
+      g.search_url ? linkButton(g.search_url, "Open the register's search page") : null));
+  }
   const cc = result.channel_certainty;
   if (cc) {
     root.append(h("div", { class: "card" },

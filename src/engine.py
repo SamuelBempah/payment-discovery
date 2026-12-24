@@ -5,7 +5,7 @@ from urllib.parse import urljoin
 
 import tldextract
 
-from . import compliance, ocr, signals, social, socialpages, verify
+from . import compliance, ocr, registry as registry_search, signals, social, socialpages, verify
 from .discover import common_urls, forwarding_address, find_links, rank_links, sitemap_addresses, sitemap_links
 from .extract import load_keywords
 from .fetcher import checkout_walk, get_page, page_picture, requests_made
@@ -37,9 +37,9 @@ def _fetch_bytes(url):
 
 
 # what to read: the Settings "reading depth" picks a set of these
-DEFAULT_OPTIONS = {"skip_words": [], "extra_paths": [], "scripts": True, "network": True, "social": True, "verify": True, "images": False, "pictures": False, "follow_redirects": True, "hidden_pages": True}
+DEFAULT_OPTIONS = {"skip_words": [], "extra_paths": [], "scripts": True, "network": True, "social": True, "verify": True, "registry": True, "images": False, "pictures": False, "follow_redirects": True, "hidden_pages": True}
 DEPTHS = {
-    "quick": {"scripts": False, "network": False, "social": False, "verify": False, "images": False, "pictures": False, "hidden_pages": False},
+    "quick": {"scripts": False, "network": False, "social": False, "verify": False, "registry": False, "images": False, "pictures": False, "hidden_pages": False},
     "standard": {"scripts": True, "network": True, "social": True, "images": False, "pictures": False, "hidden_pages": True},
     "thorough": {"scripts": True, "network": True, "social": True, "images": True, "pictures": True, "hidden_pages": True},
 }
@@ -311,6 +311,14 @@ def investigate(company_name, website, progress=None, should_stop=None,
         info = certainty.get((row["category"], row["term"]))
         row["certainty"], row["certainty_why"] = (info["level"], info["why"]) if info else ("Stated", "")
     channel_check = verify.channel_certainty(channel_source, rows, certainty, probes, walked)
+    register = None
+    if options["registry"] and status == "ok" and not stopped():
+        step("score", "Looking the business name up in the Registrar General's register", 95)
+        try:
+            register = registry_search.lookup(company_name, searcher=lambda n, s: [])
+            register.pop("web_hits", None)
+        except Exception as error:
+            register = {"error": str(error)[:100], "matches": [], "best": None}
     tax = compliance.tax_facts(pages)
     found_ids = compliance.identifiers(pages)
     snapshot = compliance.snapshot(walked.get("png"), options.get("evidence_dir"), company_domain, home["url"]) if walked.get("png") else {}
@@ -350,7 +358,8 @@ def investigate(company_name, website, progress=None, should_stop=None,
         "tax": tax,
         "identifiers": found_ids,
         "snapshot": snapshot,
-        "review": compliance.review({"channel": channel, "commerce": commerce, "methods": rows, "domain": company_domain, "channel_certainty": channel_check}, tax),
+        "registry": register,
+        "review": compliance.review({"channel": channel, "commerce": commerce, "methods": rows, "domain": company_domain, "channel_certainty": channel_check}, tax, registry=register),
         "checkout_options": walked["options"],
         "methods": rows,
         "evidence": evidence,

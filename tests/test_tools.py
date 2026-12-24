@@ -1210,3 +1210,40 @@ def test_bulk_diff_and_registrant_links():
     investigate = lambda name, url: {"channel": "Online", "methods": [], "providers": [], "status": "ok", "identifiers": {}}  # noqa: E731
     batch = bulk.run_bulk(sites, {"payments": True}, lookup=lookup, investigate=investigate)
     assert batch["links"] == [{"sites": ["x.test", "y.test"], "shared": [{"kind": "Registrant", "value": "kofi holdings ltd"}]}]
+
+
+RGD_HTML = """<div><table id="search-results-tbl"><caption><span class="caption-info">Retrieved 3 business name(s)</span></caption><tbody id="tblResultsBody">
+<tr data-bizcode="CS" data-bizname="KOFI SHOP LIMITED"><td><span>KOFI SHOP LIMITED</span></td><td><span>Company Limited by Shares</span></td></tr>
+<tr data-bizcode="BN" data-bizname="KOFI SHOPPING MALL"><td><span>KOFI SHOPPING MALL</span></td><td><span>Sole Proprietor</span></td></tr>
+<tr data-bizcode="CS" data-bizname="ENERGY COMMERCIAL BANK LIMITED"><td><span>ENERGY COMMERCIAL BANK LIMITED</span></td><td><span>Company Limited by Shares</span></td></tr>
+</tbody></table></div>"""
+
+
+def test_registrar_general_results_are_parsed_and_searches_planned():
+    from src import registry
+    rows = registry.parse_rgd_rows(RGD_HTML)
+    assert rows[0] == {"name": "KOFI SHOP LIMITED", "code": "CS", "type": "Company Limited by Shares"} and len(rows) == 3
+    assert registry.parse_rgd_rows('<div id="no-search-results">No data found</div>') == []
+    assert registry.search_queries("Kofi Shop Ltd") == [("sw", "KOFI SHOP"), ("eq", "KOFI SHOP LIMITED"), ("cn", "KOFI")]
+
+
+def test_registrar_general_lookup_needs_a_near_identical_name(monkeypatch):
+    from src import registry
+
+    class Fake:
+        def __init__(self, rows):
+            self.rows, self.calls = rows, []
+
+        def search(self, name, kind, timeout=60):
+            self.calls.append((kind, name))
+            return {"rows": self.rows if kind == "sw" else []}
+    monkeypatch.setattr(registry, "_rgd", Fake(registry.parse_rgd_rows(RGD_HTML)))
+    monkeypatch.setattr(registry, "load_config", lambda: {"name": "RGD", "portal": "rgd", "portal_url": registry.RGD_URL, "search_pages": [registry.RGD_URL]})
+    found = registry.lookup("Kofi Shop Ltd", searcher=lambda n, s: [])
+    assert found["best"]["name"] == "KOFI SHOP LIMITED" and found["best"]["type"] == "Company Limited by Shares"
+    other = registry.lookup("Ghana Commercial Bank", searcher=lambda n, s: [])
+    assert other["best"] is None and other["matches"]  # similar names are listed, but are not taken as the same business
+    from src import compliance
+    result = {"channel": "Online", "domain": "x.com.gh", "commerce": {"currencies": ["GHS"], "address": [], "channels": []}, "methods": [], "channel_certainty": {"level": "Stated"}}
+    quiet = compliance.review(result, {"tin": [], "registration": [], "vat": []}, registry=other)
+    assert any("Registrar General" in r for r in quiet["reasons"])

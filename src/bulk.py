@@ -209,11 +209,19 @@ def unresolved_row(entry):
             "payments": None, "profile": None, "unresolved": True}
 
 
+def _registry_brief(register):
+    if not register:
+        return None
+    best = register.get("best") or {}
+    return {"found": bool(best), "name": best.get("name", ""), "type": best.get("type", ""), "error": register.get("error", ""),
+            "similar": [m["name"] for m in (register.get("matches") or [])[:3] if m["name"] != best.get("name")]}
+
+
 def summarise_payments(result):
     commerce = result.get("commerce") or {}
     return {"channel": result.get("channel_label") or result.get("channel", ""), "certainty": (result.get("channel_certainty") or {}).get("level", ""),
             "certainty_reasons": (result.get("channel_certainty") or {}).get("reasons", []), "next": (result.get("channel_certainty") or {}).get("next", ""),
-            "review": result.get("review"), "tax": result.get("tax"), "identifiers": result.get("identifiers"),
+            "registry": _registry_brief(result.get("registry")), "review": result.get("review"), "tax": result.get("tax"), "identifiers": result.get("identifiers"),
             "methods": [m["term"] for m in result.get("methods", [])],
             "method_certainty": {m["term"]: m.get("certainty", "") for m in result.get("methods", [])},
             "providers": [p["provider"] for p in result.get("providers", [])], "status": result.get("status", ""),

@@ -16,3 +16,5 @@ def _no_network_for_scripts(monkeypatch):
     monkeypatch.setattr(engine, "_fetch_bytes", lambda url: None)
     monkeypatch.setattr(engine, "requests_made", lambda url, timeout=30: [])
     monkeypatch.setattr(engine, "checkout_walk", lambda url, timeout=25: {"pages": [], "added": False, "options": []})
+    import types
+    monkeypatch.setattr(engine, "registry_search", types.SimpleNamespace(lookup=lambda name, **k: {"matches": [], "best": None, "error": "", "searched": [], "note": ""}))

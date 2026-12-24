@@ -4,13 +4,19 @@ collects public web pages on the registry's own sites that name the business. Re
 not do, and never solves or bypasses a security check. Never raises."""
 import json
 import os
+import queue
 import re
+import threading
+import time
 
 import yaml
 
 from .find_website import run_search
 from .paths import data_dir, resource_path
 
+RGD_URL = "https://rgdonline.gegov.gov.gh/orc-app/"
+BUSINESS_TYPES = {"CS": "Company Limited by Shares", "CG": "Company Limited by Guarantee", "BN": "Sole Proprietor", "SN": "Subsidiary Business Name"}
+LEGAL_END = re.compile(r"[\s,.]+(?:limited|ltd|llc|inc|plc|company|co|corp|corporation|enterprise|enterprises|ventures|gh|ghana)\.?$", re.IGNORECASE)
 SUFFIXES = re.compile(r"\b(?:limited|ltd|llc|inc|plc|company|co|enterprise|enterprises|ventures|group|services|ghana|gh|the|and|&)\b\.?", re.IGNORECASE)
 CHECK_WORDS = ("captcha", "verify you are human", "security check", "i'm not a robot", "are you a robot")
 RESULT_INSTRUCTION = (
@@ -29,7 +35,8 @@ def load_config():
                 return data
         except (OSError, yaml.YAMLError):
             continue
-    return {"name": "Registrar General's Department (ORC), Ghana", "search_pages": ["https://orc.gov.gh/"], "web_search_sites": ["orc.gov.gh", "rgd.gov.gh"]}
+    return {"name": "Registrar General's Department (ORC), Ghana", "portal": "rgd", "portal_url": RGD_URL,
+            "search_pages": [RGD_URL], "web_search_sites": ["orc.gov.gh", "rgd.gov.gh"]}
 
 
 def normalise(name):
@@ -129,6 +136,151 @@ def _local_portal(url, name):
     return out
 
 
+# ---- the Registrar General's online search (https://rgdonline.gegov.gov.gh/orc-app/) ----
+# The page is a small form: Business Name, a search type (Exact / Starts with / Ends with / Contains) and a Search button. The answer is a table of
+# business names with their business type (company limited by shares or guarantee, sole proprietor, subsidiary business name). The page shows
+# nothing else (no registration number, date or directors), so a match proves the name is registered, not who is behind it.
+def parse_rgd_rows(html):
+    """Rows of the portal's results table: [{"name","code","type"}]. [] when nothing was found."""
+    from bs4 import BeautifulSoup
+    rows = []
+    for tr in BeautifulSoup(html or "", "lxml").select("#tblResultsBody tr"):
+        cells = tr.find_all("td")
+        name = " ".join((tr.get("data-bizname") or (cells[0].get_text(" ", strip=True) if cells else "")).split())
+        if not name:
+            continue
+        code = (tr.get("data-bizcode") or "").strip()
+        kind = " ".join(cells[1].get_text(" ", strip=True).split()) if len(cells) > 1 else ""
+        rows.append({"name": name, "code": code, "type": kind or BUSINESS_TYPES.get(code, code)})
+    return rows
+
+
+def search_queries(name):
+    """The searches to try, most specific first: ('sw', core name) finds the exact entry and its LIMITED/LTD forms; then ('cn', the most distinctive word)."""
+    core = re.sub(r"\s+", " ", name or "").strip()
+    previous = None
+    while previous != core:  # strip trailing legal words (Ltd, Limited, Company, Ghana ...)
+        previous, core = core, LEGAL_END.sub("", core).strip(" ,.")
+    core = core or (name or "").strip()
+    generic = {"shop", "store", "stores", "trading", "general", "services", "service", "enterprise", "company", "group", "ghana", "limited", "ventures", "international",
+               "global", "solutions", "technologies", "tech", "online", "mart", "market", "business", "center", "centre", "agency", "associates"}
+    words = [w for w in re.findall(r"[A-Za-z0-9]+", core) if len(w) >= 4 and w.lower() not in generic]
+    queries = [("sw", core.upper())]
+    if len(core.split()) > 1:
+        queries.append(("eq", core.upper() + " LIMITED"))
+    if words and words[0].upper() != core.upper():
+        queries.append(("cn", words[0].upper()))
+    return queries[:3]
+
+
+class _RgdWorker:
+    """One hidden browser on a thread of its own (browser objects belong to the thread that made them), kept for a minute between searches."""
+
+    def __init__(self):
+        self.jobs, self.lock, self.thread = queue.Queue(), threading.Lock(), None
+
+    def search(self, name, kind, timeout=60):
+        box = queue.Queue(1)
+        with self.lock:
+            if self.thread is None or not self.thread.is_alive():
+                self.thread = threading.Thread(target=self._loop, daemon=True)
+                self.thread.start()
+            self.jobs.put((name, kind, box))
+        try:
+            return box.get(timeout=timeout + 60)
+        except queue.Empty:
+            return {"error": "The register did not answer in time."}
+
+    def _open(self, playwright):
+        from .fetcher import launch_browser
+        browser = launch_browser(playwright)
+        page = browser.new_page(viewport={"width": 1280, "height": 900})
+        page.goto(RGD_URL, timeout=40000, wait_until="load")
+        page.wait_for_selector("#bizName", timeout=15000)
+        return browser, page
+
+    def _once(self, page, name, kind):
+        page.fill("#bizName", name)
+        page.check("#" + kind)
+        with page.expect_response(lambda r: "search-for-name" in r.url, timeout=30000) as info:
+            page.click("#saveRequest")
+        response = info.value
+        body = response.text()
+        if response.status != 200:
+            raise RuntimeError(f"HTTP {response.status}")
+        return body
+
+    def _loop(self):
+        from playwright.sync_api import sync_playwright
+        playwright = browser = page = None
+        try:
+            while True:
+                try:
+                    name, kind, box = self.jobs.get(timeout=60)
+                except queue.Empty:
+                    with self.lock:
+                        if self.jobs.empty():
+                            break
+                    continue
+                last = ""
+                for attempt in range(3):
+                    try:
+                        if page is None:
+                            playwright = playwright or sync_playwright().start()
+                            browser, page = self._open(playwright)
+                        body = self._once(page, name, kind)
+                        if any(w in body.lower()[:3000] for w in CHECK_WORDS):
+                            box.put({"needs_person": True, "rows": []})
+                        else:
+                            box.put({"rows": parse_rgd_rows(body), "empty": "No data found" in body[:2000]})
+                        break
+                    except Exception as error:
+                        last = str(error).splitlines()[0][:140]
+                        try:
+                            browser and browser.close()
+                        except Exception:
+                            pass
+                        browser = page = None
+                        time.sleep(2 * (attempt + 1))
+                else:
+                    box.put({"error": "Could not use the Registrar General's search: " + last})
+                time.sleep(0.8)  # politeness between searches
+        finally:
+            for closer in (lambda: browser and browser.close(), lambda: playwright and playwright.stop()):
+                try:
+                    closer()
+                except Exception:
+                    pass
+
+
+_rgd = _RgdWorker()
+
+
+def search_rgd(name, worker=None):
+    """Search the register for a business name. Returns {"rows": [ranked matches], "queries": [...], "error", "needs_person", "total"}."""
+    worker = worker or _rgd
+    out = {"rows": [], "queries": [], "error": "", "needs_person": False, "total": 0}
+    seen = {}
+    for kind, text in search_queries(name):
+        got = worker.search(text, kind)
+        out["queries"].append({"type": kind, "text": text, "found": len(got.get("rows") or [])})
+        if got.get("needs_person"):
+            out["needs_person"] = True
+            break
+        if got.get("error"):
+            out["error"] = got["error"]
+            break
+        for row in got.get("rows") or []:
+            seen.setdefault((row["name"].lower(), row["code"]), row)
+        ranked = rank(list(seen.values()), name)
+        if any(m["similarity"] >= 0.8 for m in ranked):  # a clear match: no need for broader searches
+            break
+    ranked = rank(list(seen.values()), name)
+    out["total"] = len(ranked)
+    out["rows"] = [m for m in ranked if m["similarity"] >= 0.3][:25]
+    return out
+
+
 def web_hits(name, sites, limit=6):
     out = []
     for site in sites:
@@ -147,12 +299,29 @@ def lookup(name, see=None, progress=None, portal=None, searcher=None):
     """Look a business up in the register. Every dependency can be replaced for tests."""
     emit = progress or (lambda message: None)
     config = load_config()
+    injected = portal is not None
     portal = portal or search_portal
     searcher = searcher or web_hits
     out = {"registry": config.get("name", ""), "searched": [], "matches": [], "best": None, "needs_person": False,
            "note": "", "web_hits": [], "error": "", "search_url": (config.get("search_pages") or [""])[0]}
     emit("Searching the Registrar General's register")
-    for url in config.get("search_pages", [])[:3]:
+    if config.get("portal") == "rgd" and not injected:
+        out["search_url"] = config.get("portal_url") or RGD_URL
+        direct = search_rgd(name)
+        out["searched"].append({"url": out["search_url"], "error": direct["error"], "needs_person": direct["needs_person"], "queries": direct["queries"]})
+        out["needs_person"], out["error"] = direct["needs_person"], direct["error"]
+        out["matches"] = [{"name": m["name"], "registration_number": "", "type": m["type"], "status": "", "registered_on": "", "address": "",
+                           "directors": [], "similarity": m["similarity"]} for m in direct["rows"]]
+        out["note"] = "No entry in the register has a name close to this one." if not out["matches"] and not direct["error"] and not direct["needs_person"] else ""
+        if direct["error"] and not direct["needs_person"]:
+            from . import fetcher
+            if not (fetcher.REMOTE["relay"] and fetcher.REMOTE["mode"] in ("auto", "always")):
+                config = dict(config, search_pages=[])
+            else:
+                config = dict(config, portal="")
+        else:
+            config = dict(config, search_pages=[])
+    for url in config.get("search_pages", [])[:3] if config.get("portal") != "rgd" or injected else []:
         result = portal(url, name)
         out["searched"].append({"url": url, "error": result.get("error", ""), "needs_person": bool(result.get("needs_person"))})
         if result.get("needs_person"):
@@ -181,6 +350,7 @@ def lookup(name, see=None, progress=None, portal=None, searcher=None):
         out["web_hits"] = searcher(name, config.get("web_search_sites", []))
     except Exception:
         pass
-    good = [m for m in out["matches"] if m["similarity"] >= 0.6]
+    direct_used = config.get("portal") == "rgd" and not injected and any(s.get("queries") for s in out["searched"])
+    good = [m for m in out["matches"] if m["similarity"] >= (0.8 if direct_used else 0.6)]  # the register shows names only, so a match must be a near-identical name
     out["best"] = good[0] if good else None
     return out

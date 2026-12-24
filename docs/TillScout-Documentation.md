@@ -150,9 +150,10 @@ The engine (`src/engine.py`) runs these stages in order. Each stage is rule-base
 9. **Read the business's social pages** linked from its site (`socialpages.py`), public pages first.
 10. **Verify the method** (`verify.py`). Store probes and the safe checkout check; see section 5.5.
 11. **Tax facts, identifiers and review priority** (`compliance.py`); see section 5.6.
-12. **Business profile** (`profile.py`, `crawl.py`, `network.py`, `registry.py`, `domaininfo.py`), when enabled.
-13. **Compare with the last check** (`compare.py`).
-14. **Save** to history and display.
+12. **Registrar General's register** (`registry.py`). The business name is searched at the ORC portal (section 5.7).
+13. **Business profile** (`profile.py`, `crawl.py`, `network.py`, `registry.py`, `domaininfo.py`), when enabled.
+14. **Compare with the last check** (`compare.py`).
+15. **Save** to history and display.
 
 ---
 
@@ -254,6 +255,17 @@ Points add up per method: **4 or more = High**, **2 or 3 = Medium**, **below 2 =
 **High** is 5 or more, **Medium** is 3 or 4, **Low** is below 3. This ranks where to look first; it is **not** a finding of non-compliance.
 
 - **Evidence pictures**: saved to the `evidence` folder with the date, time and a SHA-256 fingerprint so a picture can later be shown to be unchanged.
+
+### 5.7 Registrar General's register (`registry.py`)
+
+TillScout uses the ORC portal's name search at `https://rgdonline.gegov.gov.gh/orc-app/` directly (a form with **Business Name** and a search type: Exact, Starts with, Ends with, Contains). It runs in the hidden browser, so the page's own security token and session are handled normally, and the full results table is read.
+
+- **What the register returns**: the business **name** and **business type** only (Company Limited by Shares, Company Limited by Guarantee, Sole Proprietor, Subsidiary Business Name). It shows no registration number, date, address or directors.
+- **Searches tried** (at most three, with a short pause between them): *starts with* the name without legal words (Ltd, Limited, Company, Ghana...); *exact* name plus "LIMITED"; then *contains* the most distinctive word.
+- **Matching**: a match is counted as the same business only when the name is nearly identical (similarity 0.8 or more, ignoring legal words). Similar names are listed but marked as not the same business.
+- **In the result**: a "Registrar General's register" card (name found, no close match, or not searched), a line in the review reasons, a column in the exports and a section in the case file. A site that trades to Ghana online and has no close name match gains a review point, with the reason stated.
+- **Limits**: a name match proves the name is registered, not who is behind it. A business may be registered under a different name, or abroad. If the portal shows a security check, TillScout reports "needs a person" and does not try to get around it. Reading depth *quick* skips this check.
+- **Configuration**: `config/registry.yaml` (Settings, Edit registry search).
 
 ---
 

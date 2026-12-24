@@ -96,7 +96,7 @@ def trades_to_ghana(result):
     return signs
 
 
-def review(result, tax, linked=()):
+def review(result, tax, linked=(), registry=None):
     """A review priority with reasons. High: sells online to Ghana but shows no tax or registration number."""
     reasons, score = [], 0
     ghana = trades_to_ghana(result)
@@ -111,6 +111,13 @@ def review(result, tax, linked=()):
     if ghana and online and not shows_tax:
         score += 2
         reasons.append("shows no tax number, VAT mention or registration number on the pages read")
+    if registry and not registry.get("error") and not registry.get("needs_person"):
+        best = registry.get("best")
+        if best:
+            reasons.append(f"name found in the Registrar General's register: {best['name']} ({best.get('type') or 'type not shown'})")
+        elif ghana and online:
+            score += 1
+            reasons.append("no close name match in the Registrar General's register (the business may be registered under another name or abroad)")
     if tax["tin"]:
         reasons.append("publishes a TIN: " + ", ".join(tax["tin"]) + " (verify it with GRA)")
     if (result.get("channel_certainty") or {}).get("level", "").startswith("Confirmed"):

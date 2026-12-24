@@ -188,14 +188,16 @@ def biz_columns(biz):
 
 
 def bulk_table(batch):
-    headers = (["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers", "How sure", "Review priority", "Why", "Tax numbers published", "Linked sites"] + BIZ_HEADERS)
+    headers = (["Name", "Website given"] + SITE_HEADERS + ["Payment channel", "Payment methods", "Payment providers", "How sure", "Review priority", "Why", "Tax numbers published", "Registrar General match", "Linked sites"] + BIZ_HEADERS)
     rows = []
     for row in batch.get("rows", []):
         pay = row.get("payments") or {}
         rows.append([row.get("name", ""), row.get("input", "")] + site_columns(row.get("info")) +
                     [pay.get("channel", ""), _join(pay.get("methods", [])), _join(pay.get("providers", [])), pay.get("certainty", ""),
                      (pay.get("review") or {}).get("priority", ""), _join((pay.get("review") or {}).get("reasons", [])),
-                     _join((pay.get("tax") or {}).get("tin", []) + (pay.get("tax") or {}).get("registration", [])), _join(pay.get("related", []))] + biz_columns(row.get("business")))
+                     _join((pay.get("tax") or {}).get("tin", []) + (pay.get("tax") or {}).get("registration", [])),
+                     ((pay.get("registry") or {}).get("name") and f"{pay['registry']['name']} ({pay['registry'].get('type', '')})") or ("No close match" if pay.get("registry") and not pay["registry"].get("error") else ""),
+                     _join(pay.get("related", []))] + biz_columns(row.get("business")))
     return headers, rows
 
 
