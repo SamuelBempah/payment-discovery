@@ -86,13 +86,14 @@ function setStage(name) {
 
 function setView(name) {
   state.view = name;
-  for (const view of ["scan", "prospect", "bulk", "tiktok", "history", "settings"]) $("#view-" + view).hidden = view !== name;
+  for (const view of ["scan", "prospect", "bulk", "tiktok", "market", "history", "settings"]) $("#view-" + view).hidden = view !== name;
   document.querySelectorAll(".nav-btn").forEach((button) => {
     button.classList.toggle("is-active", button.dataset.view === name);
   });
   if (name === "history") loadHistory();
   if (window.Tools && (name === "bulk" || name === "tiktok")) window.Tools.show(name);
   if (window.Prospect && name === "prospect") window.Prospect.show();
+  if (window.Market && name === "market") window.Market.show();
   if (name === "settings") loadSettings();
 }
 

@@ -39,6 +39,7 @@
       <button class="nav-btn" data-view="prospect"><span class="nav-ico">&#9670;</span>Prospects</button>
       <button class="nav-btn" data-view="bulk"><span class="nav-ico">&#9776;</span>Website list</button>
       <button class="nav-btn" data-view="tiktok"><span class="nav-ico">&#9835;</span>TikTok</button>
+      <button class="nav-btn" data-view="market"><span class="nav-ico">&#9733;</span>E-commerce</button>
       <button class="nav-btn" data-view="history"><span class="nav-ico">&#9636;</span>History</button>
       <button class="nav-btn" data-view="settings"><span class="nav-ico">&#9881;</span>Settings</button>
     </nav>
@@ -271,6 +272,53 @@
     </section>
 
     <!-- ============ HISTORY ============ -->
+    <section id="view-market" class="view" hidden>
+      <div id="mk-idle" class="stage wide">
+        <div class="tool-head"><div>
+          <p class="eyebrow mono">E-COMMERCE CRAWLING</p>
+          <h2>Find sellers on Jiji, Jumia, Tonaton and other marketplaces</h2>
+          <p class="muted">Reads what each seller shows publicly, looks the name up in the Registrar General's register, and lists first the sellers that trade at scale but are not found there. It is a guide to where to look first, not a finding: the register shows names only, and a seller can be registered under another name.</p>
+        </div></div>
+        <div class="card tool-card">
+          <div class="tool-label">Platforms</div>
+          <div id="mk-platforms" class="mk-platforms"></div>
+          <label class="tool-label" for="mk-queries">What to search for (one per line: products, trades, "wholesale", "supplier")</label>
+          <textarea id="mk-queries" class="input" rows="6" spellcheck="false"></textarea>
+          <div class="tool-row">
+            <label class="tool-label" for="mk-breadth">Search breadth</label>
+            <select id="mk-breadth" class="input input-sm"><option value="standard" selected>Your phrases only</option><option value="deep">Plus Accra, Kumasi, Takoradi</option><option value="wide">Plus six cities (slow)</option></select>
+            <label class="tool-label" for="mk-pages">Result pages per search</label>
+            <select id="mk-pages" class="input input-sm"><option>1</option><option selected>2</option><option>3</option><option>5</option></select>
+            <label class="tool-label" for="mk-listings">Adverts opened per search</label>
+            <select id="mk-listings" class="input input-sm"><option>6</option><option selected>12</option><option>24</option><option>40</option></select>
+          </div>
+          <div class="tool-row">
+            <label class="tool-label" for="mk-max">Sellers to read</label>
+            <select id="mk-max" class="input input-sm"><option>20</option><option selected>40</option><option>100</option><option>300</option></select>
+            <label class="tool-label" for="mk-pace">Pace</label>
+            <select id="mk-pace" class="input input-sm"><option value="careful">Careful (slowest, least likely to be stopped)</option><option value="normal" selected>Normal</option><option value="fast">Fast (more likely to be stopped)</option></select>
+          </div>
+          <label class="check" id="mk-resume-wrap" hidden><input id="mk-resume" type="checkbox" checked><span id="mk-resume-text">Continue the last unfinished run</span></label>
+          <label class="check"><input id="mk-skip" type="checkbox" checked><span>Skip sellers already found in earlier runs, so only new ones show</span></label>
+          <label class="check"><input id="mk-registry" type="checkbox" checked><span>Look every seller up in the Registrar General's register</span></label>
+          <label class="check"><input id="mk-sites" type="checkbox"><span>Check the payment methods on each seller's own website, if it has one <em class="muted">(slower)</em></span></label>
+          <label class="check"><input id="mk-show" type="checkbox"><span>Show the browser window while it works <em class="muted">(off: it runs hidden, and a window opens only if a platform shows a check for you to complete)</em></span></label>
+          <p class="fine">Public pages only. TillScout never logs in, never answers a check, never presses "show contact", and leaves a platform alone if it refuses. Platform layouts change: if one finds nothing, use <button id="mk-config" class="linkish" type="button">Edit marketplace pages</button>.</p>
+          <div class="row-actions"><button id="mk-go" class="btn btn-signal" type="button">Start</button></div>
+        </div>
+        <h3 class="tool-h">Earlier runs</h3>
+        <div id="mk-recent"></div>
+      </div>
+      <div id="mk-running" class="stage wide" hidden>
+        <p class="eyebrow mono eyebrow-live"><span class="spinner spinner-sm" aria-hidden="true"></span>READING MARKETPLACES</p>
+        <h2>Looking for sellers…</h2>
+        <div class="bar"><div class="bar-fill" id="mk-bar"></div></div>
+        <p class="muted mono" id="mk-note"></p>
+        <div id="mk-live" class="tool-live"></div>
+        <div class="row-actions"><button id="mk-login" class="btn btn-signal" type="button" hidden>I have completed the check</button> <button id="mk-pause" class="btn btn-ghost" type="button">Pause</button> <button id="mk-stop" class="btn btn-ghost" type="button">Stop and keep what is found</button></div>
+      </div>
+      <div id="mk-result" class="stage wide" hidden></div>
+    </section>
     <section id="view-history" class="view" hidden>
       <div class="stage wide">
         <p class="eyebrow mono">PREVIOUS CRAWLS</p>
@@ -435,5 +483,6 @@
 <script src="app.js"></script>
 <script src="tools.js"></script>
 <script src="prospect.js"></script>
+<script src="market.js"></script>
 </body>
 </html>

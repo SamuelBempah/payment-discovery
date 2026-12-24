@@ -1365,3 +1365,75 @@ def test_registry_looks_up_the_trading_name_when_only_a_web_address_is_known():
     assert registry.name_candidates("melcom.com.gh", "melcom.com.gh", html)[:2] == ["Melcom", "Melcom Ghana"]
     assert registry.name_candidates("Kofi Stores", "kofistores.com.gh")[0] == "Kofi Stores"
     assert "Home" not in registry.name_candidates("x.com.gh", "x.com.gh", "<title>Home</title>")
+
+
+def _market_site():
+    pages = {
+        "https://jiji.com.gh/search?query=wholesale&page=1": '<a href="/accra/cement-1.html"><img alt="Cement 50kg"> Cement bags GH₵ 95</a><a href="/accra/tiles-2.html">Floor tiles GH₵ 120 wholesale</a><a href="/about">About</a>',
+        "https://jiji.com.gh/search?query=wholesale&page=2": "",
+        "https://jiji.com.gh/accra/cement-1.html": '<a href="/shop/kofi-building">Kofi Building Supplies</a><p>Cement</p>',
+        "https://jiji.com.gh/accra/tiles-2.html": '<script type="application/ld+json">{"@type":"Product","offers":{"seller":{"name":"Ama Tiles Hub","url":"/shop/ama-tiles"}}}</script>',
+        "https://jiji.com.gh/shop/kofi-building": '<h1>Kofi Building Supplies</h1><p>On Jiji for 4 years. Verified seller. 63 ads. Wholesale and bulk cement. Call 0244123456</p><a href="https://kofibuild.com.gh">site</a>',
+        "https://jiji.com.gh/shop/ama-tiles": '<h1>Ama Tiles Hub</h1><p>Member since 2021. 9 ads. TIN: C0012345678. Call 0201234567</p><a href="https://facebook.com/amatiles">fb</a>',
+    }
+
+    class Reader:
+        calls = []
+
+        def get(self, url, scrolls=2, pace="normal"):
+            Reader.calls.append(url)
+            html = pages.get(url)
+            if html is None:
+                return {"ok": False, "status": 404, "html": "", "text": "", "check": ""}
+            from bs4 import BeautifulSoup
+            return {"ok": True, "status": 200, "html": html, "text": BeautifulSoup(html, "lxml").get_text(" ", strip=True), "check": ""}
+    return Reader()
+
+
+def test_marketplace_finds_sellers_checks_the_register_and_ranks_leads():
+    from src import marketplace
+    reader = _market_site()
+    reg = lambda name: {"best": {"name": "AMA TILES HUB", "type": "Sole Proprietor"} if "Ama" in name else None, "matches": [], "error": ""}  # noqa: E731
+    batch = marketplace.collect(reader, ["jiji"], ["wholesale"], pace="test", registry_fn=reg)
+    by = {r["name"]: r for r in batch["rows"]}
+    assert set(by) == {"Kofi Building Supplies", "Ama Tiles Hub"} and batch["kind"] == "market"
+    kofi, ama = by["Kofi Building Supplies"], by["Ama Tiles Hub"]
+    assert kofi["listings_total"] == 63 and kofi["verified"] and kofi["website"] == "https://kofibuild.com.gh" and "0244123456" in kofi["phones"] or "+233244123456" in kofi["phones"]
+    assert kofi["registry"]["found"] is False and kofi["lead"]["priority"] == "High" and ama["registry"]["found"] and ama["lead"]["priority"] == "Low"
+    assert ama["tax"]["tin"] and ama["socials"].get("Facebook") and batch["rows"][0]["name"] == "Kofi Building Supplies"
+    assert batch["report"]["not_in_register"] == 1 and batch["report"]["in_register"] == 1
+
+
+def test_marketplace_skips_known_sellers_and_stops_at_a_refusal():
+    from src import marketplace
+    reader = _market_site()
+    first = marketplace.collect(reader, ["jiji"], ["wholesale"], pace="test")
+    keys = [r["key"] for r in first["rows"]]
+    again = marketplace.collect(_market_site(), ["jiji"], ["wholesale"], pace="test", skip_keys=keys)
+    assert again["rows"] == [] and again["report"]["skipped_known"] == 2
+
+    class Refuses:
+        calls = 0
+
+        def get(self, url, scrolls=2, pace="normal"):
+            Refuses.calls += 1
+            return {"ok": False, "status": 403, "html": "", "text": "", "check": "refused"}
+    out = marketplace.collect(Refuses(), ["jiji", "jumia"], ["a", "b", "c"], pace="test")
+    assert Refuses.calls == 2 and any("refused" in n for n in out["notes"])  # one try per platform, then left alone
+
+
+def test_marketplace_links_the_same_operator_across_platforms():
+    from src import marketplace
+    rows = [{"platform": "jiji", "name": "Kofi Stores", "phones": ["+233244123456"], "whatsapp": [], "website": ""},
+            {"platform": "tonaton", "name": "KOFI STORES GH", "phones": ["+233244123456"], "whatsapp": [], "website": ""}]
+    links = marketplace.link_sellers(rows)
+    assert links and links[0]["shared"][0] == {"kind": "phone", "value": "+233244123456"}
+
+
+def test_marketplace_batch_exports_with_its_own_columns(tmp_path):
+    from src import export, marketplace
+    batch = marketplace.collect(_market_site(), ["jiji"], ["wholesale"], pace="test", registry_fn=lambda n: {"best": None, "matches": [], "error": ""})
+    path = str(tmp_path / "m.csv")
+    export.export_batch(batch, path, "csv")
+    text = open(path, encoding="utf-8-sig").read()
+    assert "Lead priority" in text and "Kofi Building Supplies" in text and "No close match" in text

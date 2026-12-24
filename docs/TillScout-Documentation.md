@@ -493,3 +493,22 @@ The tests run without any network access (a test fixture blocks script-bundle fe
 | Evidence picture | Saved screenshot with date, time and SHA-256 |
 | Link-in-bio | A page (for example Linktree) that lists a social account's links |
 | Checkpoint | Saved progress that lets an interrupted list or TikTok run continue |
+
+
+## E-commerce crawling (marketplaces)
+
+The **E-commerce** menu finds sellers on marketplaces such as Jiji, Jumia and Tonaton, for officers looking for businesses that trade online at scale but may not be registered.
+
+**How it works**
+1. Choose the platforms and the searches (products, trades, "wholesale", "supplier"; breadth can add Accra, Kumasi and other cities).
+2. TillScout opens each search page in its own hidden browser, opens the adverts, and works out who is selling each one.
+3. It reads each new seller's public page: how long on the platform, platform verification, number of adverts, phone and WhatsApp numbers shown, website and social pages, and any TIN, registration or VAT number shown.
+4. It looks the seller's name up in the Registrar General's register (trying the shop's own name and variants).
+5. Each seller gets a **lead priority** (High, Medium, Low) from visible rules, and every reason is listed: no match in the register, number of adverts, bulk or wholesale wording, years on the platform, no website, no tax number shown, a phone to trade by, a personal-style name. Official stores, platform-verified sellers and sellers that publish a TIN count against.
+6. Sellers sharing a phone, WhatsApp number, website or name are grouped as one operator across platforms.
+
+**What it will not do.** It reads public pages only. It never logs in, never answers a security check (a person does that in the window that opens, and it carries on afterwards), never presses "show contact", and leaves a platform alone if it refuses a request (HTTP 401, 403, 429 or 451). The priority is a guide to where to look first and not a finding: the register lists names and types only, and a seller can be registered under another name.
+
+**Repeats.** Sellers found in earlier runs are skipped (untick to include them), so each run shows new sellers. A run that was interrupted can be continued. Results are saved under "Earlier runs" and exported to Excel or CSV with the reasons, register result, contacts and sample adverts.
+
+**Setting up a platform.** Platforms are listed in `config/marketplaces.yaml` (Edit marketplace pages): a search address, and patterns for advert links and seller links. These patterns were written from how the sites are known to be laid out and were not checked against the live sites during the build, so adjust them if a platform returns nothing.

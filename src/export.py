@@ -244,6 +244,29 @@ def tiktok_table(batch):
     return headers, rows
 
 
+def market_table(batch):
+    head = ["Platform", "Seller or shop", "Seller page", "Lead priority", "Why", "In the Registrar General's register", "Register name", "Register type", "Looked up as", "Similar names",
+            "Adverts on the platform", "Member since", "Platform verification", "Sells in bulk", "Website", "Social pages", "Phones", "WhatsApp", "Emails",
+            "TIN, registration or VAT shown", "Sample adverts", "Found by search", "Also appears as", "New in this run", "Website payment channel", "Website payment methods"]
+    links = {}
+    for group in batch.get("links", []):
+        for member in group["sellers"]:
+            links[member] = " ; ".join(s for s in group["sellers"] if s != member)
+    rows = []
+    for r in batch.get("rows", []):
+        reg, tax, site = r.get("registry") or {}, r.get("tax") or {}, r.get("site") or {}
+        found = "Not checked" if not reg.get("checked") else "Yes" if reg.get("found") else "Not searched: " + reg["error"] if reg.get("error") else "No close match"
+        rows.append([r.get("platform_name", ""), r.get("name", ""), r.get("url", ""), (r.get("lead") or {}).get("priority", ""), _join((r.get("lead") or {}).get("reasons", [])),
+                     found, reg.get("name", ""), reg.get("type", ""), reg.get("looked_up_as", ""), _join(reg.get("similar", [])),
+                     r.get("listings_total") if r.get("listings_total") is not None else r.get("listings_seen", ""), r.get("member_since", ""), _join(r.get("verified", [])),
+                     _join(r.get("wholesale", [])), r.get("website", ""), _join(f"{k}: {v}" for k, v in (r.get("socials") or {}).items()), _join(r.get("phones", [])),
+                     _join(r.get("whatsapp", [])), _join(r.get("emails", [])),
+                     _join((["TIN " + t for t in tax.get("tin", [])]) + tax.get("registration", []) + tax.get("vat", [])),
+                     _join(f"{s['title']} ({s['price']})" if s.get("price") else s["title"] for s in r.get("samples", [])), _join(r.get("queries", [])),
+                     links.get(f"{r.get('platform')}: {r.get('name')}", ""), "Yes" if r.get("new") else "", site.get("channel", ""), _join(site.get("methods", []))])
+    return head, rows
+
+
 def prospect_tables(batch):
     head = ["Entity", "Website", "Access to Ghana", "Why", "Pricing currency", "Payment methods", "Payment providers", "Apps found", "Offered in Ghana store",
             "Global revenue", "Residency indicator", "Ghana resellers", "Notes"]
@@ -281,7 +304,7 @@ def export_batch(batch, path, fmt):
             _sheet(workbook, "Ghana resellers", rhead, rrows, [24, 28, 30, 16, 18, 26, 26, 34, 34, 22, 14])
         workbook.save(path)
         return
-    headers, rows = {"tiktok": tiktok_table, "payments": payments_table}.get(batch.get("kind"), bulk_table)(batch)
+    headers, rows = {"tiktok": tiktok_table, "payments": payments_table, "market": market_table}.get(batch.get("kind"), bulk_table)(batch)
     if fmt == "csv":
         with open(path, "w", newline="", encoding="utf-8-sig") as handle:
             writer = csv.writer(handle)

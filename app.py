@@ -14,7 +14,7 @@ if sys.stdout is None:
 if sys.stderr is None:
     sys.stderr = open(os.devnull, "w")
 
-from src import casefile, find_website, account, bulk, compare, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, social, storage, tiktok, updater
+from src import marketplace, casefile, find_website, account, bulk, compare, crawl, domaininfo, engine, export, fetcher, network, profile, prospect, registry, remote, report_docx, signals, social, storage, tiktok, updater
 from src.extract import load_keywords
 from src.paths import data_dir, resource_path
 from src import windowstate
@@ -566,6 +566,86 @@ class Api:
         self._worker.start()
         return {"ok": True}
 
+    # ---- E-commerce crawling (marketplaces) ---------------------------------
+    def market_info(self):
+        return {"platforms": marketplace.platform_list(), "queries": marketplace.DEFAULT_QUERIES}
+
+    def market_start(self, options):
+        options = options or {}
+        if self._busy():
+            return {"ok": False, "error": "Something is already running."}
+        if not [p for p in options.get("platforms") or [] if p in marketplace.load_platforms()]:
+            return {"ok": False, "error": "Choose at least one platform."}
+        self._stop.clear()
+        self._paused.clear()
+        self._tt_confirm.clear()
+        self._worker = threading.Thread(target=self._run_market, args=(options,), daemon=True)
+        self._worker.start()
+        return {"ok": True}
+
+    def market_checkpoint(self):
+        return marketplace.checkpoint_summary(os.path.join(data_dir(), "market-checkpoint.json"))
+
+    def market_discard_checkpoint(self):
+        marketplace.Checkpoint(os.path.join(data_dir(), "market-checkpoint.json"), "").clear()
+        return {"ok": True}
+
+    def open_marketplace_config(self):
+        user_file = os.path.join(data_dir(), "marketplaces.yaml")
+        if not os.path.exists(user_file):
+            with open(resource_path("config/marketplaces.yaml"), encoding="utf-8") as source, open(user_file, "w", encoding="utf-8") as target:
+                target.write(source.read())
+        try:
+            os.startfile(user_file)  # noqa: S606 - Windows only
+        except Exception:
+            return {"ok": False, "path": user_file}
+        return {"ok": True, "path": user_file}
+
+    def _known_sellers(self):
+        known = set()
+        try:
+            for item in storage.list_batches("market"):
+                for row in (storage.get_batch(item["id"]) or {}).get("rows", []):
+                    known.add(row.get("key"))
+        except Exception:
+            pass
+        return known
+
+    def _run_market(self, options):
+        settings = self._settings()
+        queries = [q for q in str(options.get("queries") or "").splitlines() if q.strip()] or list(marketplace.DEFAULT_QUERIES)
+        queries = marketplace.expand_queries(queries, options.get("breadth") or "standard")[:60]
+        platforms = [p for p in options.get("platforms") or [] if p in marketplace.load_platforms()]
+        say = lambda event: self._push("onMarket", event)  # noqa: E731
+        reader = None
+        try:
+            def note(message, percent=None, row=None, login=None):
+                event = {"message": message, "percent": percent, "row": row}
+                if login is not None:
+                    event["login"] = login
+                say(event)
+            reader = marketplace.MarketBrowser(data_dir(), note, self._should_stop, confirmed=self._tt_confirm, show=bool(options.get("show_window")))
+            investigate = self._bulk_investigator(settings)
+            site_fn = (lambda url, name: bulk.summarise_payments(investigate(name, url))) if options.get("check_sites") else None
+            key = "|".join(platforms) + "#" + "|".join(queries)
+            checkpoint = marketplace.Checkpoint(os.path.join(data_dir(), "market-checkpoint.json"), key)
+            batch = marketplace.collect(
+                reader, platforms, queries, pages_per_search=max(1, min(5, int(options.get("pages") or 2))),
+                listings_per_search=max(3, min(40, int(options.get("listings") or 12))), max_sellers=max(5, min(300, int(options.get("max_sellers") or 40))),
+                pace=options.get("pace") or "normal", skip_keys=self._known_sellers() if options.get("skip_known", True) else (),
+                registry_fn=(lambda n: registry.lookup(n)) if options.get("registry", True) else None, site_fn=site_fn,
+                progress=say, should_stop=self._should_stop, checkpoint=checkpoint, resume=bool(options.get("resume")))
+            if not batch["stopped"]:
+                checkpoint.clear()
+            batch["title"] = options.get("title") or "E-commerce sellers"
+            batch["id"] = storage.save_batch(batch)
+            self._push("onMarketDone", {"id": batch["id"], "count": batch["count"], "stopped": batch["stopped"], "notes": batch["notes"]})
+        except Exception as error:
+            self._push("onMarketError", {"message": str(error)[:300]})
+        finally:
+            if reader:
+                reader.close()
+
     def tiktok_default_queries(self):
         return tiktok.DEFAULT_QUERIES
 
@@ -746,7 +826,7 @@ def selftest(report_path):
         assert "Paystack" in load_providers()
 
     def ui_files():
-        for name in ("index.html", "style.css", "app.js", "tools.js", "prospect.js", "splash.js"):
+        for name in ("index.html", "style.css", "app.js", "tools.js", "prospect.js", "market.js", "splash.js"):
             assert os.path.exists(resource_path(f"ui/{name}")), name
         assert os.path.exists(report_docx.template_path()), "prospect template"
 

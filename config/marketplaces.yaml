@@ -1,0 +1,53 @@
+# Online marketplaces TillScout can read for sellers and businesses. Public pages only: no login is typed, no check is answered by TillScout,
+# and a refusal (403, 429, 451) stops that platform. Edit this file (Settings > Edit marketplace pages) when a site changes its layout.
+#   search          the address of a search page; {q} is the search words, {page} the page number
+#   listing         a regular expression matched against links: which links are one advert or product
+#   seller          a regular expression matched against links: which links are a seller's or shop's own page
+#   wholesale_hint  extra words that show a seller trades in bulk on this platform
+# These patterns are a starting point. They have not been checked against the live sites from the build machine, so adjust them if a platform finds nothing.
+platforms:
+  jiji:
+    name: Jiji Ghana
+    host: jiji.com.gh
+    search: "https://jiji.com.gh/search?query={q}&page={page}"
+    listing: "jiji\\.com\\.gh/[^?#]*\\.html"
+    seller: "jiji\\.com\\.gh/(?:seller|shop|profile|user)[-/][^?#]+"
+    categories:
+      - "wholesale"
+      - "bulk"
+      - "building materials"
+      - "electronics wholesale"
+      - "phones and tablets"
+      - "fashion wholesale"
+      - "food and agriculture"
+      - "auto parts"
+      - "furniture"
+      - "beauty and cosmetics"
+  jumia:
+    name: Jumia Ghana
+    host: jumia.com.gh
+    search: "https://www.jumia.com.gh/catalog/?q={q}&page={page}"
+    listing: "jumia\\.com\\.gh/[^?#]*-\\d+\\.html"
+    seller: "jumia\\.com\\.gh/sp-[^?#]+"
+    categories:
+      - "phones"
+      - "electronics"
+      - "fashion"
+      - "home and kitchen"
+      - "health and beauty"
+      - "groceries"
+      - "building materials"
+  tonaton:
+    name: Tonaton
+    host: tonaton.com
+    search: "https://tonaton.com/search?query={q}&page={page}"
+    listing: "tonaton\\.com/(?:a_|ad/)?[^?#]*(?:-\\d+|_\\w{6,})(?:\\.html)?$"
+    seller: "tonaton\\.com/(?:shop|seller|profile|user)[-/][^?#]+"
+    categories:
+      - "wholesale"
+      - "bulk"
+      - "electronics"
+      - "fashion"
+      - "building materials"
+      - "food and agriculture"
+      - "machinery and equipment"
