@@ -192,7 +192,15 @@ function onCandidateGo() {
   startRun(state.company, url);
 }
 
-async function startRun(name, url) {
+async function startRun(name, url, force) {
+  if (!force) {
+    const earlier = await api().recent_run(url);
+    if (earlier && confirm(name + " was already checked on " + earlier.when + ".\n\nOK: open that result.\nCancel: check it again now.")) {
+      setView("scan");
+      const result = await api().get_run(earlier.id);
+      if (result) { renderResult(result); setStage("result"); return; }
+    }
+  }
   resetRunUi(name, url);
   setStage("running");
   startClock();

@@ -217,6 +217,25 @@ class Api:
     def history(self):
         return storage.list_runs()
 
+    def recent_run(self, url, days=7):
+        """The latest saved check of this website from the last `days` days, or None (so a site already done is not done again by accident)."""
+        from datetime import datetime, timedelta, timezone
+        domain = engine.domain_of(url or "")
+        if not domain:
+            return None
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        for item in storage.list_runs():
+            if engine.domain_of(item["website"]) != domain:
+                continue
+            try:
+                when = datetime.fromisoformat(str(item["created"]).replace("Z", "+00:00"))
+                if when.tzinfo is None:
+                    when = when.replace(tzinfo=timezone.utc)
+            except ValueError:
+                return None
+            return {"id": item["id"], "company": item["company"], "when": str(item["created"])[:10]} if when >= cutoff else None
+        return None
+
     def get_run(self, run_id):
         return storage.get_run(int(run_id))
 
@@ -335,6 +354,31 @@ class Api:
         self._worker.start()
         return {"ok": True}
 
+    @staticmethod
+    def _recent_rows(kinds, want_payments, days=30):
+        """Results from earlier lists in the last `days` days, by domain, so a site that was already checked is not checked again."""
+        from datetime import datetime, timedelta, timezone
+        cutoff = datetime.now(timezone.utc) - timedelta(days=days)
+        found = {}
+        try:
+            for kind in kinds:
+                for item in storage.list_batches(kind)[:40]:
+                    try:
+                        when = datetime.fromisoformat(str(item["created"]).replace("Z", "+00:00"))
+                        if when.tzinfo is None:
+                            when = when.replace(tzinfo=timezone.utc)
+                    except ValueError:
+                        continue
+                    if when < cutoff:
+                        continue
+                    for row in (storage.get_batch(item["id"]) or {}).get("rows", []):
+                        usable = row.get("payments") and not row.get("payments_error") if want_payments else (row.get("info") or {}).get("resolves")
+                        if row.get("domain") and usable and not row.get("unresolved") and row["domain"] not in found:
+                            found[row["domain"]] = dict(row, reused_from=str(item["created"])[:10])
+        except Exception:
+            pass
+        return found
+
     def _bulk_investigator(self, settings, stop=None):
         """Every site in a list is read exactly as a single check is: same depth, pages, browser, delays and reading options."""
         options = self.reading_options(settings)
@@ -363,7 +407,11 @@ class Api:
                 have = {s["domain"] for s in sites}
                 sites += [s for s in resolved if s["domain"] not in have]
             checkpoint = bulk.BulkCheckpoint(os.path.join(data_dir(), "bulk-checkpoint.json" if kind == "bulk" else "crawler-checkpoint.json"), bulk.list_key(sites + unresolved))
-            prefilled = checkpoint.load() if options.get("resume", True) else {}
+            prefilled = {}
+            if options.get("reuse_recent", True):
+                prefilled.update(self._recent_rows(("payments", "bulk") if facts is False else ("bulk",), bool(options.get("payments"))))
+            if options.get("resume", True):
+                prefilled.update(checkpoint.load())
             batch = bulk.run_bulk(
                 sites, {"payments": bool(options.get("payments")), "facts": facts, "kind": kind, "crawl_workers": 1 if fetcher.REMOTE["relay"] else 3, "wayback": True, "use_browser": settings["use_browser"],
                         "profiler": None, "title": str(options.get("title") or "Website list")[:80]},
@@ -536,7 +584,7 @@ class Api:
         """Accounts already kept in earlier TikTok runs (so a new run can skip them and show only new ones)."""
         known = set()
         try:
-            for item in storage.list_batches("tiktok")[:15]:
+            for item in storage.list_batches("tiktok"):
                 batch = storage.get_batch(item["id"]) or {}
                 known |= {r.get("handle", "").lower() for r in batch.get("rows", [])}
         except Exception:
@@ -557,11 +605,14 @@ class Api:
         elif self._remote_problem:
             self._push("onTiktok", {"message": self._remote_problem + " Using this PC's browser instead.", "percent": 2})
         try:
+            base = [q for q in str(options.get("queries") or "").splitlines() if q.strip()] or list(tiktok.DEFAULT_QUERIES)
+            more = [q for q in social.expand_queries(base, "wide") if q not in queries]  # wider phrases, tried only when too few NEW accounts turn up
             extra = dict(pace=options.get("pace") or "normal", resume=bool(options.get("resume")), confirmed=self._tt_confirm,
                          skip_handles=self._known_tiktok_handles() if options.get("skip_known") else (),
-                         social_browser=bool(options.get("social_browser", True)))
+                         social_browser=bool(options.get("social_browser", True)), extra_queries=more)
             if relay:  # the chosen computer's browser opens TikTok
-                batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, scrolls=min(scrolls, 10), confirmed=self._tt_confirm, **common)
+                batch = tiktok.collect_remote(relay, queries, max_profiles=maximum, scrolls=min(scrolls, 10), confirmed=self._tt_confirm,
+                                              skip_handles=extra["skip_handles"], extra_queries=more, **common)
             else:
                 batch = tiktok.collect(queries, max_profiles=maximum, scrolls=scrolls, data_dir_path=data_dir(), show_window=bool(options.get("show_window")), **extra, **common)
                 if relay and not batch["rows"] and any("could not be reached" in n for n in batch["notes"]):

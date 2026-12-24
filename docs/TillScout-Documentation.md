@@ -299,6 +299,8 @@ Header names such as "Company", "Name", "Website" or "URL" are recognised. Email
 
 Choose the **quick** reading depth in Settings for a faster pass on a large list.
 
+**Already checked?** A site checked in the last 30 days (in the Crawler's list mode or the Website list) is not checked again: its saved result is reused and marked "Reused from the check on (date)". Untick the option on the list screen to check everything afresh. A single check of a website done in the last 7 days offers to open the saved result instead of repeating it.
+
 ---
 
 ## 7. TikTok mode
@@ -320,7 +322,7 @@ TillScout opens TikTok in its own browser profile, searches for Ghanaian busines
 | Scroll depth | How far each search page is scrolled |
 | Pace | Careful, normal or fast (waits are scaled) |
 | Continue the last unfinished run | Resumes from `tiktok-checkpoint.json` |
-| Skip accounts kept in earlier runs | Only new accounts show; they are flagged "new in this run" |
+| Skip accounts kept in earlier runs (on by default) | Every account already in your TikTok history, however old, is skipped and never opened again. If too few new ones turn up, TillScout searches **deeper** (scrolls further) and then **wider** (more phrases and hashtags) until it has enough new accounts, or says how many it found. New accounts are flagged "new in this run" |
 | Follow links to Instagram, Facebook and other pages | See section 8 |
 | Show the browser window | Visible mode for watching or for login |
 

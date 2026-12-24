@@ -1294,3 +1294,48 @@ def test_crawler_list_mode_skips_domain_lookups_and_has_its_own_export(tmp_path)
     path = str(tmp_path / "p.csv")
     export.export_batch(batch, path, "csv")
     assert "Registrar General match" in open(path, encoding="utf-8-sig").read()
+
+
+def test_tiktok_skips_known_accounts_and_searches_further_for_new_ones(tmp_path, monkeypatch):
+    import contextlib
+    import playwright.sync_api as sync_api
+    from src import tiktok
+    page = _FakePage()
+    monkeypatch.setattr(sync_api, "sync_playwright", lambda: contextlib.nullcontext(object()))
+    monkeypatch.setattr(tiktok, "_open_context", lambda *a, **k: _FakeContext(page))
+    monkeypatch.setattr(tiktok, "goto_with_retry", lambda p, url, **k: p.goto_url(url))
+    monkeypatch.setattr("src.fetcher.get_page", lambda url, use_browser=False: {"ok": False, "url": url, "html": "", "error": "x"})
+    visited = []
+    original = _FakePage.goto_url
+    monkeypatch.setattr(_FakePage, "goto_url", lambda self, url: (visited.append(url), original(self, url))[1])
+    events = []
+    batch = tiktok.collect(["accra shop"], max_profiles=3, scrolls=1, progress=events.append, data_dir_path=str(tmp_path), pace="fast", social_browser=False,
+                           skip_handles={"ama"}, extra_queries=["#ghanashops"])
+    assert {r["handle"] for r in batch["rows"]} == {"kofi"} and all(r["new"] for r in batch["rows"])
+    assert not any(url.endswith("@ama") for url in visited)  # an account already in the history is never opened
+    assert any("tag/ghanashops" in url for url in visited)  # too few new accounts: wider phrases were tried
+    assert any("not already in your history" in n for n in batch["notes"])
+
+
+def test_recent_results_are_reused_not_checked_again(monkeypatch):
+    import importlib
+    from datetime import datetime, timezone
+    app = importlib.import_module("app")
+    now = datetime.now(timezone.utc).isoformat()
+    batches = {1: {"rows": [{"domain": "a.test", "payments": {"channel": "Online"}}, {"domain": "b.test", "payments": None, "payments_error": "x"}]}}
+    monkeypatch.setattr(app.storage, "list_batches", lambda kind: [{"id": 1, "created": now}] if kind == "payments" else [])
+    monkeypatch.setattr(app.storage, "get_batch", lambda i: batches[i])
+    found = app.Api._recent_rows(("payments",), True)
+    assert list(found) == ["a.test"] and found["a.test"]["reused_from"] == now[:10]
+
+
+def test_a_site_checked_this_week_is_offered_from_history(monkeypatch):
+    import importlib
+    from datetime import datetime, timezone
+    app = importlib.import_module("app")
+    now = datetime.now(timezone.utc).isoformat()
+    monkeypatch.setattr(app.storage, "list_runs", lambda: [{"id": 5, "company": "Kofi", "website": "https://www.kofi.com.gh/", "created": now}])
+    api = app.Api.__new__(app.Api)
+    assert api.recent_run("https://kofi.com.gh/shop")["id"] == 5 and api.recent_run("https://other.com") is None
+    monkeypatch.setattr(app.storage, "list_runs", lambda: [{"id": 4, "company": "Kofi", "website": "https://kofi.com.gh/", "created": "2020-01-01T00:00:00+00:00"}])
+    assert api.recent_run("https://kofi.com.gh/") is None

@@ -201,7 +201,8 @@ window.Tools = (() => {
     return h("details", { class: "site-row" },
       h("summary", {},
         h("div", {}, h("strong", { text: title }), row.name && row.name !== title ? h("div", { class: "muted", text: row.name }) : null,
-          row.resolution ? h("div", { class: "muted", text: row.resolution.needs_check ? "Website guessed from search: please check" : "Website found by search" }) : null),
+          row.resolution ? h("div", { class: "muted", text: row.resolution.needs_check ? "Website guessed from search: please check" : "Website found by search" }) : null,
+          row.reused_from ? h("div", { class: "muted", text: "Reused from the check on " + row.reused_from }) : null),
         h("span", { class: "hide-sm", text: row.unresolved ? "Website not found" : (pay.channel || pay.status || "—") }),
         h("span", { class: "hide-sm muted", text: (pay.methods || []).slice(0, 3).join(", ") || "no method found" }),
         review.priority ? chip(review.priority) : h("span", {}),
@@ -265,7 +266,7 @@ window.Tools = (() => {
       $("#cb-go").disabled = false;
     });
     $("#cb-go").addEventListener("click", async () => {
-      const out = await api().crawler_bulk_start({ title: cbPicked ? cbPicked.file : "Payment list" });
+      const out = await api().crawler_bulk_start({ title: cbPicked ? cbPicked.file : "Payment list", reuse_recent: $("#cb-reuse").checked });
       if (!out.ok) { toast(out.error); return; }
       $("#cb-title").textContent = (cbPicked.count + (cbPicked.names || 0)) + " sites";
       $("#cb-live").replaceChildren();
@@ -446,7 +447,7 @@ window.Tools = (() => {
       $("#bulk-go").disabled = false;
     });
     $("#bulk-go").addEventListener("click", async () => {
-      const out = await api().bulk_start({ payments: $("#bulk-payments").checked, title: picked ? picked.file : "Website list" });
+      const out = await api().bulk_start({ reuse_recent: $("#bulk-reuse").checked, payments: $("#bulk-payments").checked, title: picked ? picked.file : "Website list" });
       if (!out.ok) { toast(out.error); return; }
       $("#bulk-title").textContent = (picked.count + (picked.names || 0)) + " websites";
       $("#bulk-live").replaceChildren();

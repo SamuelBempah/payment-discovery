@@ -336,7 +336,7 @@ def checkpoint_summary(path):
 
 
 def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop=None, data_dir_path=".",
-            lookup_site=None, profile_ai=None, show_window=False, see=None, pace="normal", resume=False, skip_handles=(), social_browser=True,
+            lookup_site=None, profile_ai=None, show_window=False, see=None, pace="normal", resume=False, skip_handles=(), extra_queries=(), social_browser=True,
             confirmed=None, challenge_minutes=8, beep=True):
     """Run the whole TikTok pass. progress(event) gets {"message","percent","row"?}. Returns a batch dict.
     It never solves a check or login: it alerts you, waits while you do it, and carries on. After a block it slows down; if the block repeats it stops cleanly and keeps what it has."""
@@ -442,11 +442,9 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
 
         page = open_browser(holder["hidden"])
         try:
-            todo = [q for q in queries if q not in checkpoint.state["done"]]
-            for number, query in enumerate(todo, start=1):
-                if stopped() or too_many_blocks():
-                    break
-                say(f"Searching TikTok: {query}", int(25 * (number - 1) / max(len(todo), 1)))
+            def search_one(query, scroll_n, label, percent):
+                nonlocal page
+                say(label, percent)
                 tag = query.lstrip("#").replace(" ", "") if query.startswith("#") else ""
                 url = ("https://www.tiktok.com/tag/" + quote(tag)) if tag else ("https://www.tiktok.com/search/video?q=" + quote(query))
                 try:
@@ -458,8 +456,8 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                 if problem:
                     notes.append(problem if "could not be reached" in problem else f"Could not open the search for '{query}': {problem}")
                     if "could not be reached" in problem:
-                        break  # the same problem would repeat for every search
-                    continue
+                        return "stop"  # the same problem would repeat for every search
+                    return "skip"
                 nap(page, 3000, 4200)
                 has_results = lambda p: p.locator('a[href*="/@"]').count() > 0  # noqa: E731
                 try:
@@ -471,11 +469,11 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                 if not has_results(page):
                     if not clear_with_person(page, has_results, kind or "login"):
                         notes.append(f"TikTok showed no results for '{query}' (a security check, a login wall, or nothing posted).")
-                        continue
+                        return "skip"
                     if kind == "limit":
                         goto_with_retry(page, url)
                         nap(page, 3000, 4200)
-                for _ in range(scrolls):
+                for _ in range(scroll_n):
                     if stopped():
                         break
                     page.mouse.wheel(0, random.randint(900, 1400))
@@ -490,8 +488,40 @@ def collect(queries=None, max_profiles=40, scrolls=5, progress=None, should_stop
                     known["text"] = (known["text"] + " " + entry["text"]).strip()[:800]
                     if query not in known["queries"]:
                         known["queries"].append(query)
-                checkpoint.state.update(done=checkpoint.state["done"] + [query], seen=seen, rows=rows, notes=list(notes))
-                checkpoint.save()
+                return "ok"
+
+
+            def note_new():
+                known_done = set(checkpoint.state["done_handles"]) | {r["handle"] for r in rows}
+                return [h for h in seen if h not in known_done and h.lower() not in skip_handles]
+
+            todo = [q for q in queries if q not in checkpoint.state["done"]]
+            for number, query in enumerate(todo, start=1):
+                if stopped() or too_many_blocks():
+                    break
+                got = search_one(query, scrolls, f"Searching TikTok: {query}", int(25 * (number - 1) / max(len(todo), 1)))
+                if got == "stop":
+                    break
+                if got == "ok":
+                    checkpoint.state.update(done=checkpoint.state["done"] + [query], seen=seen, rows=rows, notes=list(notes))
+                    checkpoint.save()
+
+            # Accounts already kept in earlier runs are skipped, so look further until there are enough NEW ones:
+            # first scroll the same searches much deeper (older posts, new accounts), then try wider phrases.
+            if skip_handles and not stopped() and not too_many_blocks():
+                for label, round_queries, depth in (("deeper", [q for q in queries], max(scrolls * 3, 12)), ("wider", list(extra_queries or []), scrolls * 2)):
+                    if len(note_new()) >= max_profiles or stopped() or too_many_blocks():
+                        break
+                    say(f"{len(note_new())} new accounts so far (wanted {max_profiles}): searching {label} for more", 26)
+                    for query in round_queries:
+                        if len(note_new()) >= max_profiles or stopped() or too_many_blocks():
+                            break
+                        if search_one(query, depth, f"Looking for new accounts ({label}): {query}", 26) == "stop":
+                            break
+                        checkpoint.state.update(seen=seen)
+                        checkpoint.save()
+                if len(note_new()) < max_profiles:
+                    notes.append(f"Only {len(note_new())} accounts that are not already in your history were found (wanted {max_profiles}).")
 
             done_handles = set(checkpoint.state["done_handles"]) | {r["handle"] for r in rows}
             ranked = sorted(seen, key=lambda h: (-len(seen[h]["queries"]), -len(seen[h]["videos"])))
@@ -754,7 +784,8 @@ def login_gate(relay, say, stopped, confirmed=None, minutes=10, sleep=time.sleep
         say(None, 5, login=False)
 
 
-def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=None, should_stop=None, lookup_site=None, profile_ai=None, see=None, confirmed=None):
+def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=None, should_stop=None, lookup_site=None, profile_ai=None, see=None, confirmed=None,
+                   skip_handles=(), extra_queries=()):
     """The same pass as collect(), with every page opened by a registered computer's browser (a hidden one, no TikTok login).
     Reads text rather than the page's data, so followers and bios are best effort. If TikTok shows a check, it says so."""
     from datetime import datetime, timezone
@@ -774,26 +805,26 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
     if not login_gate(relay, say, stopped, confirmed):
         notes.append("TikTok was not signed in on " + outcome["via"] + " in time, so no search was made. Run it again and log in when the window opens.")
         queries = []
-    for number, query in enumerate(queries, start=1):
-        if stopped():
-            break
-        say(f"Searching TikTok through {outcome['via']}: {query}", int(25 * (number - 1) / max(len(queries), 1)))
+    skip_handles = {h.lower() for h in skip_handles}
+
+    def search_one(query, scroll_n, label, percent):
+        say(label, percent)
         try:
-            outputs = relay.browse("https://www.tiktok.com/search/video?q=" + quote(query), scrolls=scrolls, wait={
+            outputs = relay.browse("https://www.tiktok.com/search/video?q=" + quote(query), scrolls=scroll_n, wait={
                 "needed": lambda outs: any(login_wall(o) or _needs_person(o) or LOGIN_BUTTON.search(str(o)) for o in outs), "settle": 4,
                 "ready": lambda outs: bool(anchors_from_reads(outs)) and not any(login_wall(o) for o in outs),
                 "minutes": 5, "stopped": stopped,
                 "notify": lambda: say(f"TikTok wants you to log in or pass a check. Do it in the browser window on {outcome['via']}; TillScout waits up to 5 minutes and carries on by itself. The sign-in is kept for next time.", 5)})
         except Exception as error:
             notes.append(f"{outcome['via']} could not open the TikTok search for '{query}': {str(error)[:100]}")
-            continue
+            return
         anchors = [] if any(login_wall(o) for o in outputs) else anchors_from_reads(outputs)
         if not anchors:
             if any(login_wall(o) or _needs_person(o) for o in outputs):
                 notes.append(f"TikTok showed a security check or login on {outcome['via']} for '{query}'. Complete it once in that computer's browser (Dwenlite, Your devices, watch the browser), then run this again.")
             else:
                 notes.append(f"TikTok showed no results for '{query}' on {outcome['via']}.")
-            continue
+            return
         for handle, entry in collect_anchors(anchors).items():
             known = seen.setdefault(handle, {"videos": [], "text": "", "queries": []})
             known["videos"] = (known["videos"] + [v for v in entry["videos"] if v["url"] not in {x["url"] for x in known["videos"]}])[:5]
@@ -801,8 +832,27 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
             if query not in known["queries"]:
                 known["queries"].append(query)
 
-    handles = sorted(seen, key=lambda h: (-len(seen[h]["queries"]), -len(seen[h]["videos"])))[:max_profiles]
-    say(f"Found {len(seen)} accounts; reading {len(handles)} profiles", 25)
+    def new_handles():
+        return [h for h in seen if h.lower() not in skip_handles]
+
+    for number, query in enumerate(queries, start=1):
+        if stopped():
+            break
+        search_one(query, scrolls, f"Searching TikTok through {outcome['via']}: {query}", int(25 * (number - 1) / max(len(queries), 1)))
+    if skip_handles and queries and not stopped():  # keep looking (deeper, then wider) until there are enough accounts not already in the history
+        for label, round_queries, depth in (("deeper", queries, min(scrolls * 3, 12)), ("wider", list(extra_queries or [])[:12], scrolls * 2)):
+            if len(new_handles()) >= max_profiles or stopped():
+                break
+            say(f"{len(new_handles())} new accounts so far (wanted {max_profiles}): searching {label} for more", 26)
+            for query in round_queries:
+                if len(new_handles()) >= max_profiles or stopped():
+                    break
+                search_one(query, depth, f"Looking for new accounts ({label}): {query}", 26)
+        if len(new_handles()) < max_profiles:
+            notes.append(f"Only {len(new_handles())} accounts that are not already in your history were found (wanted {max_profiles}).")
+
+    handles = [h for h in sorted(seen, key=lambda h: (-len(seen[h]["queries"]), -len(seen[h]["videos"]))) if h.lower() not in skip_handles][:max_profiles]
+    say(f"Found {len(seen)} accounts; reading {len(handles)} profiles" + (f" ({len(seen) - len(new_handles())} already in your history are skipped)" if skip_handles else ""), 25)
     for number, handle in enumerate(handles, start=1):
         if stopped():
             break
@@ -826,7 +876,7 @@ def collect_remote(relay, queries=None, max_profiles=40, scrolls=3, progress=Non
         contacts = contacts_from(f"{profile.get('bio', '')} {seen[handle]['text']} {image_text}", profile.get("link", ""))
         row = {"handle": handle, "url": url, "name": profile.get("name", ""), "bio": profile.get("bio", ""), "followers": profile.get("followers", 0),
                "verified": False, "link": profile.get("link", ""), "queries": seen[handle]["queries"], "videos": seen[handle]["videos"],
-               "readable": bool(profile), "image_text": image_text[:1200], **contacts, **verdict, "site": None, "profile_ai": None}
+               "readable": bool(profile), "image_text": image_text[:1200], **contacts, **verdict, "site": None, "profile_ai": None, "new": True}
         rows.append(row)
         say(f"Kept @{handle}", None, row)
     return _finish(outcome, rows, notes, say, stopped, lookup_site, profile_ai)
